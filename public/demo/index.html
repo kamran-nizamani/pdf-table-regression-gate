@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Explore what changed between two versions of a PDF table, with three reproducible synthetic examples.">
+<title>PDF Table Gate | Portfolio Demo</title>
+<link rel="stylesheet" href="/demo/style.css">
+<script src="/demo/demo.js" defer></script>
+</head>
+<body>
+<main>
+<header><p class="brand">PDF TABLE GATE <span>PORTFOLIO DEMO</span></p><h1>See what changed.</h1><p>Pick a bundled example. The app compares the original PDF with a revision and shows what changed, what stayed the same, or what needs a human review.</p></header>
+<section aria-labelledby="compare-title">
+<h2 id="compare-title">Choose a comparison</h2>
+<div class="scenarios">
+<button type="button" data-case="swapped"><strong>01 · Swapped values</strong><span>Two cells trade values across rows.</span></button>
+<button type="button" data-case="reformatted"><strong>02 · Reformatted table</strong><span>Rows move, but the values stay the same.</span></button>
+<button type="button" data-case="merged"><strong>03 · Merged cells</strong><span>An ambiguous layout requires review.</span></button>
+</div>
+<p class="small">This demo runs on synthetic PDFs shipped with the project. It does not accept uploads.</p>
+</section>
+<section id="results" aria-labelledby="report-title">
+<div class="report-header"><h2 id="report-title">Comparison report</h2><button id="download" type="button" hidden>Download JSON</button></div>
+<p id="status" role="status">Choose an example to see the report.</p>
+<div id="rows" class="table-wrap" hidden>
+<table><caption>Changed, added and removed cells</caption><thead><tr><th scope="col">Row</th><th scope="col">Column</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Type</th></tr></thead><tbody></tbody></table>
+</div>
+</section>
+<footer>Only single-level ruled tables are supported. Results are not a guarantee that the original data was correct.</footer>
+</main>
+</body>
+</html>

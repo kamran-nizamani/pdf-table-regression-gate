@@ -2,6 +2,20 @@
 
 Compare numerical values in two versions of one selected table by row label and column heading. It preserves original cell text, page, bounding box, and half-open row/column offsets. Reorderings and equivalent amount formatting pass; changes are flagged. Ambiguous tables are sent to review rather than silently resolved.
 
+## Vercel portfolio demo
+
+`app.py` exports the Flask application at the repository root. The public demo runs
+the actual ruled-table extractor against three fixed pairs of synthetic PDFs:
+swapped values, harmless reformatting, and a merged-cell table requiring review.
+It has no PDF upload endpoint and uses no environment variables.
+
+For Vercel, use **Flask** (or auto-detect), repository root `.`, and the default
+build settings. Select the commit that includes `app.py`; older CLI-only commits
+do not have a web entrypoint. Verify a Preview deployment before promoting it.
+
+To try it locally: `python -m pip install -r requirements.txt`, then
+`python -m flask --app app run` and open http://127.0.0.1:5000.
+
 ## Quick start
 
 Requires Python 3.10+. The structured comparison uses only the standard library. The optional experimental ruled-PDF adapter uses pdfplumber.
