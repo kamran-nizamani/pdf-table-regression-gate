@@ -9,11 +9,14 @@ class PortfolioDemoTests(unittest.TestCase):
         self.client = app.test_client()
 
     def test_home_and_assets(self):
-        for name in ("/", "/demo/style.css", "/demo/demo.js"):
+        for name in ("/demo/index.html", "/demo/style.css", "/demo/demo.js"):
             response = self.client.get(name)
             self.assertEqual(response.status_code, 200)
             response.close()
-        page = self.client.get("/")
+        redirect = self.client.get("/")
+        self.assertEqual((redirect.status_code, redirect.headers["Location"]), (302, "/demo/index.html"))
+        redirect.close()
+        page = self.client.get("/", follow_redirects=True)
         self.assertIn(b"PORTFOLIO DEMO", page.data)
         self.assertNotIn(b'type="file"', page.data)
         self.assertIn("frame-ancestors", page.headers["Content-Security-Policy"])
