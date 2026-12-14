@@ -2,7 +2,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from flask import Flask, Response, jsonify, send_from_directory
+from flask import Flask, Response, jsonify, redirect, send_from_directory
 
 from extract_table import extract_ruled
 from table_gate import ReviewNeeded, compare, index_table
@@ -47,6 +47,12 @@ def security_headers(response):
 
 @app.get("/")
 def home():
+    # Vercel serves public/ assets separately from the Python function bundle.
+    return redirect("/demo/index.html", code=302)
+
+
+@app.get("/demo/index.html")
+def index():
     return send_from_directory(PUBLIC, "index.html")
 
 
