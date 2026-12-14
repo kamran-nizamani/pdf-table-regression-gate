@@ -1,0 +1,102 @@
+{
+  "docling": "2.158.0",
+  "docling-core": "2.110.0",
+  "docling-ibm-models": "4.0.5",
+  "torch": "2.7.1+cpu",
+  "mode": "CPU / FAST / OCR disabled",
+  "changed": {
+    "status": "changed",
+    "changes": [
+      {
+        "row": "cost",
+        "heading": "fy2025 (usd)",
+        "kind": "changed",
+        "before": {
+          "text": "(400)",
+          "span": [
+            2,
+            3,
+            1,
+            2
+          ],
+          "page": 1,
+          "bbox": {
+            "l": 208.0,
+            "t": 123.384,
+            "r": 236.008,
+            "b": 134.48399999999998,
+            "coord_origin": "TOPLEFT"
+          },
+          "column_header": false,
+          "row_header": false
+        },
+        "after": {
+          "text": "1,200",
+          "span": [
+            2,
+            3,
+            1,
+            2
+          ],
+          "page": 1,
+          "bbox": {
+            "l": 209.0,
+            "t": 327.384,
+            "r": 239.024,
+            "b": 338.484,
+            "coord_origin": "TOPLEFT"
+          },
+          "column_header": false,
+          "row_header": false
+        }
+      },
+      {
+        "row": "revenue",
+        "heading": "fy2025 (usd)",
+        "kind": "changed",
+        "before": {
+          "text": "1,200",
+          "span": [
+            1,
+            2,
+            1,
+            2
+          ],
+          "page": 1,
+          "bbox": {
+            "l": 208.0,
+            "t": 83.38400000000001,
+            "r": 238.024,
+            "b": 94.48400000000001,
+            "coord_origin": "TOPLEFT"
+          },
+          "column_header": false,
+          "row_header": false
+        },
+        "after": {
+          "text": "(400)",
+          "span": [
+            1,
+            2,
+            1,
+            2
+          ],
+          "page": 1,
+          "bbox": {
+            "l": 209.0,
+            "t": 291.384,
+            "r": 237.008,
+            "b": 302.48400000000004,
+            "coord_origin": "TOPLEFT"
+          },
+          "column_header": false,
+          "row_header": false
+        }
+      }
+    ]
+  },
+  "benign": {
+    "status": "unchanged",
+    "changes": []
+  }
+}

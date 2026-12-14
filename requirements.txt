@@ -1,0 +1,4 @@
+# Optional PDF extraction and synthetic fixture/test dependencies.
+pdfplumber==0.11.9
+pypdfium2==5.13.0
+reportlab==4.4.9

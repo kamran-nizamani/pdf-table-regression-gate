@@ -1,0 +1,120 @@
+"""Synthetic fixtures and public compare() entry-point tests."""
+
+from copy import deepcopy
+import unittest
+from io import BytesIO
+
+from table_gate import compare
+
+
+def cell(text, row, col, width=1, bbox=None):
+    return dict(text=text, start_row_offset_idx=row, end_row_offset_idx=row + 1,
+                start_col_offset_idx=col, end_col_offset_idx=col + width,
+                column_header=row == 0, row_header=col == 0 and row > 0, bbox=bbox)
+
+
+def fixture(values=(("Metric", "FY2025 (USD)"), ("Revenue", "1,200"), ("Cost", "(400)"))):
+    return {"prov": [{"page_no": 1}], "data": {"num_rows": len(values),
+            "num_cols": len(values[0]), "table_cells": [
+            cell(x, r, c) for r, row in enumerate(values) for c, x in enumerate(row)
+            if x is not None]}}
+
+
+def pdf_sample():
+    """Create an actual digital PDF. PDFium control uses known fixture boxes, not a parser."""
+    from reportlab.pdfgen import canvas
+    from pypdfium2 import PdfDocument
+    rows = [("Metric", "FY2025 (USD)"), ("Revenue", "1,200"), ("Cost", "(400)")]
+    columns, origins_y = (40, 200, 360), (225, 185, 145, 105)
+    buffer = BytesIO()
+    c = canvas.Canvas(buffer, pagesize=(400, 250), invariant=1)
+    c.setFont("Helvetica", 12)
+    for x in columns:
+        c.line(x, origins_y[-1], x, origins_y[0])
+    for y in origins_y:
+        c.line(columns[0], y, columns[-1], y)
+    for row, names in enumerate(rows):
+        for col, name in enumerate(names):
+            c.drawString(columns[col] + 8, origins_y[row] - 27, name)
+    c.showPage()
+    c.save()
+    blob = buffer.getvalue()
+    document = PdfDocument(blob)
+    page = document[0]
+    text_page = page.get_textpage()
+    actual = tuple(tuple(text_page.get_text_bounded(
+        left=columns[j], bottom=origins_y[i + 1], right=columns[j+1],
+        top=origins_y[i]).strip() for j in range(2)) for i in range(3))
+    for resource in (text_page, page, document):
+        resource.close()
+    assert actual == tuple(rows), actual
+    return blob, fixture(actual)
+
+
+class GateTests(unittest.TestCase):
+    def test_reordered_rows_and_harmless_number_format(self):
+        different = fixture((("metric", " FY2025 (USD) "), ("Cost", "-400"),
+                             ("Revenue", "$1200")))
+        self.assertEqual(compare(fixture(), different)["status"], "unchanged")
+
+    def test_swap_flags_two_semantic_keys_and_keeps_evidence(self):
+        a = fixture()
+        b = deepcopy(a)
+        cells = b["data"]["table_cells"]
+        cells[3]["text"], cells[5]["text"] = cells[5]["text"], cells[3]["text"]
+        cells[3]["bbox"] = {"l": 20, "r": 30, "t": 40, "b": 35}
+        result = compare(a, b)
+        self.assertEqual(result["status"], "changed")
+        self.assertEqual([x["row"] for x in result["changes"]], ["cost", "revenue"])
+        change = result["changes"][1]
+        self.assertEqual(change["after"]["span"], (1, 2, 1, 2))
+        self.assertEqual(change["after"]["page"], 1)
+        self.assertEqual(change["after"]["bbox"]["l"], 20)
+
+    def test_explicit_blank_differs_from_missing(self):
+        a = fixture((("Metric", "FY2025 (USD)"), ("Revenue", ""), ("Cost", "(400)")))
+        b = fixture((("Metric", "FY2025 (USD)"), ("Revenue", None), ("Cost", "(400)")))
+        self.assertEqual(compare(a, b)["changes"][0]["kind"], "removed")
+
+    def test_overlap_with_spanning_header_abstains(self):
+        a = fixture((("Metric", "FY2025", "FY2024"), ("Revenue", "1200", "1100")))
+        b = deepcopy(a)
+        b["data"]["table_cells"].append(cell("Years", 0, 1, width=2))
+        result = compare(a, b)
+        self.assertEqual(result["status"], "review_needed")
+        self.assertIn("Overlapping raw cells", result["reason"])
+
+    def test_merged_column_header_without_subheaders_abstains(self):
+        b = fixture((("Metric", "Years", None), ("Revenue", "1200", "1100")))
+        b["data"]["table_cells"][1]["end_col_offset_idx"] = 3
+        self.assertIn("Ambiguous", compare(b, b)["reason"])
+
+    def test_duplicate_normalized_row_abstains(self):
+        b = fixture((("Metric", "FY2025"), ("Revenue", "1200"), (" revenue ", "1100")))
+        self.assertIn("repeated row", compare(b, b)["reason"])
+
+    def test_large_accounting_number_is_exact(self):
+        n = "12345678901234567890123456789012.99"
+        changed_n = "12345678901234567890123456789012.98"
+        a = fixture((("Metric", "FY2025"), ("Revenue", "(" + n + ")")))
+        b = fixture((("Metric", "FY2025"), ("Revenue", "-" + n)))
+        c = fixture((("Metric", "FY2025"), ("Revenue", "(" + changed_n + ")")))
+        self.assertEqual(compare(a, b)["status"], "unchanged")
+        self.assertEqual(compare(a, c)["status"], "changed")
+
+    def test_invalid_offsets_abstain(self):
+        a, b = fixture(), fixture()
+        b["data"]["table_cells"][0]["end_row_offset_idx"] = 99
+        self.assertEqual(compare(a, b)["status"], "review_needed")
+
+    def test_synthetic_pdfium_geometry_control_then_mutated_cell_fixture(self):
+        _, reference = pdf_sample()
+        self.assertEqual(compare(fixture(), reference)["status"], "unchanged")
+        mutated = deepcopy(reference)
+        cells = mutated["data"]["table_cells"]
+        cells[3]["text"], cells[5]["text"] = cells[5]["text"], cells[3]["text"]
+        self.assertEqual(len(compare(reference, mutated)["changes"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -1,0 +1,73 @@
+{
+  "prov": [
+    {
+      "page_no": 1
+    }
+  ],
+  "data": {
+    "num_rows": 3,
+    "num_cols": 2,
+    "table_cells": [
+      {
+        "text": "Metric",
+        "start_row_offset_idx": 0,
+        "end_row_offset_idx": 1,
+        "start_col_offset_idx": 0,
+        "end_col_offset_idx": 1,
+        "column_header": true,
+        "row_header": false,
+        "bbox": null
+      },
+      {
+        "text": "FY2025 (USD)",
+        "start_row_offset_idx": 0,
+        "end_row_offset_idx": 1,
+        "start_col_offset_idx": 1,
+        "end_col_offset_idx": 2,
+        "column_header": true,
+        "row_header": false,
+        "bbox": null
+      },
+      {
+        "text": "Revenue",
+        "start_row_offset_idx": 1,
+        "end_row_offset_idx": 2,
+        "start_col_offset_idx": 0,
+        "end_col_offset_idx": 1,
+        "column_header": false,
+        "row_header": true,
+        "bbox": null
+      },
+      {
+        "text": "1,200",
+        "start_row_offset_idx": 1,
+        "end_row_offset_idx": 2,
+        "start_col_offset_idx": 1,
+        "end_col_offset_idx": 2,
+        "column_header": false,
+        "row_header": false,
+        "bbox": null
+      },
+      {
+        "text": "Cost",
+        "start_row_offset_idx": 2,
+        "end_row_offset_idx": 3,
+        "start_col_offset_idx": 0,
+        "end_col_offset_idx": 1,
+        "column_header": false,
+        "row_header": true,
+        "bbox": null
+      },
+      {
+        "text": "(400)",
+        "start_row_offset_idx": 2,
+        "end_row_offset_idx": 3,
+        "start_col_offset_idx": 1,
+        "end_col_offset_idx": 2,
+        "column_header": false,
+        "row_header": false,
+        "bbox": null
+      }
+    ]
+  }
+}

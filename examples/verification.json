@@ -1,0 +1,19 @@
+{
+  "python": "3.12.16",
+  "reportlab": "4.4.9",
+  "pypdfium2": "5.13.0",
+  "pdf_sha256": "66fdb8d02bc19635271c820e570df4dd9d4c8f8f687c19bc03f1b4b34b96987c",
+  "cli_exit_codes": {
+    "unchanged": 0,
+    "changed": 1,
+    "review_needed": 2
+  },
+  "native_docling_parse": true,
+  "local_automated_tests_passed": 16,
+  "baseline_local_unit_tests_passed": 9,
+  "pdfplumber": "0.11.9",
+  "native_docling_version": "2.158.0",
+  "native_test_platform": "Linux x86-64, Python 3.12.16, Torch 2.7.1+cpu",
+  "native_test_scope": "Three synthetic PDFs, OCR off, CPU Heron + FAST TableFormer",
+  "native_evidence": "evidence/native/native-comparison.json"
+}

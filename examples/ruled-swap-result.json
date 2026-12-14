@@ -1,0 +1,91 @@
+{
+  "status": "changed",
+  "changes": [
+    {
+      "row": "cost",
+      "heading": "fy2025 (usd)",
+      "kind": "changed",
+      "before": {
+        "text": "(400)",
+        "span": [
+          2,
+          3,
+          1,
+          2
+        ],
+        "page": 1,
+        "bbox": {
+          "l": 200.0,
+          "t": 105.0,
+          "r": 360.0,
+          "b": 145.0,
+          "coord_origin": "TOPLEFT"
+        },
+        "column_header": false,
+        "row_header": false
+      },
+      "after": {
+        "text": "1,200",
+        "span": [
+          2,
+          3,
+          1,
+          2
+        ],
+        "page": 1,
+        "bbox": {
+          "l": 200.0,
+          "t": 312.0,
+          "r": 360.0,
+          "b": 348.0,
+          "coord_origin": "TOPLEFT"
+        },
+        "column_header": false,
+        "row_header": false
+      }
+    },
+    {
+      "row": "revenue",
+      "heading": "fy2025 (usd)",
+      "kind": "changed",
+      "before": {
+        "text": "1,200",
+        "span": [
+          1,
+          2,
+          1,
+          2
+        ],
+        "page": 1,
+        "bbox": {
+          "l": 200.0,
+          "t": 65.0,
+          "r": 360.0,
+          "b": 105.0,
+          "coord_origin": "TOPLEFT"
+        },
+        "column_header": false,
+        "row_header": false
+      },
+      "after": {
+        "text": "(400)",
+        "span": [
+          1,
+          2,
+          1,
+          2
+        ],
+        "page": 1,
+        "bbox": {
+          "l": 200.0,
+          "t": 276.0,
+          "r": 360.0,
+          "b": 312.0,
+          "coord_origin": "TOPLEFT"
+        },
+        "column_header": false,
+        "row_header": false
+      }
+    }
+  ]
+}
