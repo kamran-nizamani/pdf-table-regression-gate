@@ -6,6 +6,7 @@ from flask import Flask, Response, jsonify, redirect, send_from_directory
 
 from extract_table import extract_ruled
 from table_gate import ReviewNeeded, compare, index_table
+from private_upload import private
 
 ROOT = Path(__file__).resolve().parent
 PUBLIC = ROOT / "public" / "demo"
@@ -15,6 +16,7 @@ CASES = {
     "merged": "unsupported-merged.pdf",
 }
 app = Flask(__name__, static_folder=None)
+app.register_blueprint(private)
 
 
 @lru_cache(maxsize=len(CASES))

@@ -16,6 +16,23 @@ do not have a web entrypoint. Verify a Preview deployment before promoting it.
 To try it locally: `python -m pip install -r requirements.txt`, then
 `python -m flask --app app run` and open http://127.0.0.1:5000.
 
+## Private upload version
+
+The public demo remains fixed-example only. Set a **sensitive**, high-entropy
+ASCII `PDF_GATE_ACCESS_TOKEN` (at least 32 characters) in the selected Vercel
+environment to enable `/private/`. On the login prompt use `pdfgate` as the
+username and the access token as the password. Without the token, the route
+returns 503 and cannot process uploads. Never commit or publish the token.
+Start in Preview and verify access before enabling it on a production project.
+
+The private version processes two owned, trusted digital PDFs (1.25 MiB each),
+extracts one ruled numerical table per file, shows cell evidence and exports
+JSON. PDFs are transferred to the service, not processed in the browser.
+Temporary files are removed after a completed request. Extraction runs in
+a time-limited child process with CPU and memory limits on Linux. These
+controls do not make the parser safe for anonymous users or untrusted
+documents. No user accounts, storage, OCR or cloud model calls are included.
+
 ## Quick start
 
 Requires Python 3.10+. The structured comparison uses only the standard library. The optional experimental ruled-PDF adapter uses pdfplumber.

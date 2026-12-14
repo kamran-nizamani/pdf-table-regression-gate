@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF Table Gate</title>
+<link rel="stylesheet" href="/private/style.css">
+<script src="/private/app.js" defer></script>
+</head>
+<body>
+<main>
+<header><p class="brand">PDF TABLE GATE <span>PRIVATE WORKSPACE</span></p><h1>See what changed.</h1><p>Compare one ruled numerical table across two PDFs. Review the exact cells instead of scanning both documents by hand.</p></header>
+<section aria-labelledby="compare-title">
+<h2 id="compare-title">Compare two versions</h2>
+<form id="compare">
+<div class="inputs">
+<fieldset><legend>01 · Before PDF</legend>
+<label>File <input name="before_pdf" type="file" accept=".pdf,application/pdf" required></label>
+<div class="columns"><label>Page <input name="before_page" type="number" min="1" max="500" value="1" required></label><label>Table number <input name="before_table" type="number" min="1" max="500" placeholder="Auto"></label></div>
+</fieldset>
+<fieldset><legend>02 · After PDF</legend>
+<label>File <input name="after_pdf" type="file" accept=".pdf,application/pdf" required></label>
+<div class="columns"><label>Page <input name="after_page" type="number" min="1" max="500" value="1" required></label><label>Table number <input name="after_table" type="number" min="1" max="500" placeholder="Auto"></label></div>
+</fieldset>
+</div>
+<p class="small">Trusted local PDFs only, up to 1.25 MiB each. Leave table number blank when the page has one table. Scanned pages and complex headers can require manual review.</p>
+<button class="primary" type="submit">Compare PDFs</button>
+</form>
+
+</section>
+<section id="results" aria-labelledby="report-title">
+<div class="report-header"><h2 id="report-title">Comparison report</h2><button id="download" type="button" hidden>Download JSON</button></div>
+<p id="status" role="status">Choose your two PDFs to see the report.</p>
+<div id="rows" class="table-wrap" hidden>
+<table><caption>Changed, added and removed cells</caption><thead><tr><th scope="col">Row</th><th scope="col">Column</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Type</th></tr></thead><tbody></tbody></table>
+</div>
+</section>
+<footer>The files are sent to this private service for comparison. Completed requests delete the temporary PDFs. Reports are evidence for review, not proof the source data is correct.</footer>
+</main>
+</body>
+</html>
