@@ -2,6 +2,11 @@
 
 from copy import deepcopy
 import unittest
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 from io import BytesIO
 
 from table_gate import compare
@@ -75,6 +80,56 @@ class GateTests(unittest.TestCase):
         a = fixture((("Metric", "FY2025 (USD)"), ("Revenue", ""), ("Cost", "(400)")))
         b = fixture((("Metric", "FY2025 (USD)"), ("Revenue", None), ("Cost", "(400)")))
         self.assertEqual(compare(a, b)["changes"][0]["kind"], "removed")
+
+    def test_unobserved_added_or_removed_row_requires_review(self):
+        a = fixture()
+        b = fixture((("Metric", "FY2025 (USD)"), ("Revenue", "1,200"),
+                     ("Cost", "(400)"), ("Tax", None)))
+        for before, after in ((a, b), (b, a)):
+            with self.subTest(before=before["data"]["num_rows"]):
+                result = compare(before, after)
+                self.assertEqual(result["status"], "review_needed")
+                self.assertIn("changed row label", result["reason"])
+
+    def test_unobserved_added_or_removed_column_requires_review(self):
+        a = fixture()
+        b = fixture((("Metric", "FY2025 (USD)", "FY2024 (USD)"),
+                     ("Revenue", "1,200", None), ("Cost", "(400)", None)))
+        for before, after in ((a, b), (b, a)):
+            with self.subTest(before=before["data"]["num_cols"]):
+                result = compare(before, after)
+                self.assertEqual(result["status"], "review_needed")
+                self.assertIn("changed column heading", result["reason"])
+
+    def test_observed_blank_on_added_axis_remains_a_change(self):
+        a = fixture()
+        b = fixture((("Metric", "FY2025 (USD)"), ("Revenue", "1,200"),
+                     ("Cost", "(400)"), ("Tax", "")))
+        result = compare(a, b)
+        self.assertEqual(result["status"], "changed")
+        self.assertEqual(result["changes"][0]["kind"], "added")
+        self.assertEqual(result["changes"][0]["after"]["text"], "")
+
+    def test_unobserved_axis_does_not_get_hidden_by_other_changes(self):
+        a = fixture()
+        b = fixture((("Metric", "FY2025 (USD)"), ("Revenue", "1,300"),
+                     ("Cost", "(400)"), ("Tax", None)))
+        self.assertEqual(compare(a, b)["status"], "review_needed")
+
+    def test_cli_exits_review_on_unobserved_changed_axis(self):
+        a = fixture()
+        b = fixture((("Metric", "FY2025 (USD)"), ("Revenue", "1,200"),
+                     ("Cost", "(400)"), ("Tax", None)))
+        with tempfile.TemporaryDirectory() as directory:
+            before, after = Path(directory) / "before.json", Path(directory) / "after.json"
+            before.write_text(json.dumps(a), encoding="utf-8")
+            after.write_text(json.dumps(b), encoding="utf-8")
+            run = subprocess.run(
+                [sys.executable, str(Path(__file__).with_name("table_gate.py")), str(before), str(after)],
+                capture_output=True, text=True, timeout=10,
+            )
+        self.assertEqual(run.returncode, 2)
+        self.assertEqual(json.loads(run.stdout)["status"], "review_needed")
 
     def test_overlap_with_spanning_header_abstains(self):
         a = fixture((("Metric", "FY2025", "FY2024"), ("Revenue", "1200", "1100")))
