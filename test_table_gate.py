@@ -62,6 +62,20 @@ class GateTests(unittest.TestCase):
                              ("Revenue", "$1200")))
         self.assertEqual(compare(fixture(), different)["status"], "unchanged")
 
+    def test_changed_row_label_heading_requires_review(self):
+        a = fixture((("Metric (thousands)", "FY2025 (USD)"),
+                     ("Revenue", "1,200"), ("Cost", "(400)")))
+        b = fixture((("Metric (millions)", "FY2025 (USD)"),
+                     ("Revenue", "1,200"), ("Cost", "(400)")))
+        for before, after in ((a, b), (b, a)):
+            with self.subTest(before=before["data"]["table_cells"][0]["text"]):
+                result = compare(before, after)
+                self.assertEqual(result["status"], "review_needed")
+                self.assertIn("row-label heading changed", result["reason"].lower())
+                self.assertEqual(result["changes"], [])
+        b["data"]["table_cells"][3]["text"] = "1,300"
+        self.assertEqual(compare(a, b)["status"], "review_needed")
+
     def test_swap_flags_two_semantic_keys_and_keeps_evidence(self):
         a = fixture()
         b = deepcopy(a)

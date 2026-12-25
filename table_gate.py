@@ -119,20 +119,24 @@ def _index_table(table):
             result[row_label, heading] = (number, value)
     if not result:
         raise ReviewNeeded("Table has no observable value cells")
-    return result, row_labels, set(cols)
+    return result, row_labels, set(cols), label(raw[0, 0].text)
 
 
 def index_table(table):
     """Return the observed cell index (uncovered positions are not blank cells)."""
-    indexed, _, _ = _index_table(table)
+    indexed, _, _, _ = _index_table(table)
     return indexed
 
 
 def compare(before, after):
     """Return explicit review state or numeric changes. Offsets and bbox are evidence only."""
     try:
-        a, a_rows, a_cols = _index_table(before)
-        b, b_rows, b_cols = _index_table(after)
+        a, a_rows, a_cols, a_row_heading = _index_table(before)
+        b, b_rows, b_cols, b_row_heading = _index_table(after)
+        # The corner heading can carry unit/scale or metric context for all
+        # otherwise identical numeric keys. Do not assume the same semantics.
+        if a_row_heading != b_row_heading:
+            raise ReviewNeeded("Row-label heading changed; verify table identity and units")
         # A changed axis with no observed values would be invisible in the
         # numeric-key diff. Request review instead of silently passing it.
         for side, values, rows, cols in (

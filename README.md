@@ -28,7 +28,7 @@ python table_gate.py before.json after.json
 python -m unittest -v
 ```
 
-Compare exits **0 unchanged**, **1 changes**, or **2 review needed**. PDF extraction exits **0** and emits JSON for one suitable table, or exits **2** without emitting a table. Check each extraction's exit code before comparison. If a page contains multiple ruled tables, inspect the page and use `--table N` (one-based, top to bottom then left to right). Do not assume that table N identifies the same table in two documents. An added or removed row label or column heading with no observed value cells requires review: otherwise a numeric-only comparison would miss the changed axis. A real extracted blank remains distinct from an uncovered position.
+Compare exits **0 unchanged**, **1 changes**, or **2 review needed**. PDF extraction exits **0** and emits JSON for one suitable table, or exits **2** without emitting a table. Check each extraction's exit code before comparison. If a page contains multiple ruled tables, inspect the page and use `--table N` (one-based, top to bottom then left to right). Do not assume that table N identifies the same table in two documents. An added or removed row label or column heading with no observed value cells requires review: otherwise a numeric-only comparison would miss the changed axis. A real extracted blank remains distinct from an uncovered position. A change to the normalized first-column heading also requires review: it may change the metric, units or scale even when all observed numbers match. Equivalent casing and whitespace are still accepted.
 
 ### Structured input
 
@@ -39,7 +39,7 @@ You can also pass individual serialized Docling TableItem objects with `data.tab
 - Automatic ruled-table detection recovers all six text cells from the synthetic original without supplied rectangles.
 - Separate altered PDF: the Cost and Revenue amounts are physically swapped in the PDF; both changes are detected. A separately rendered reordering/reformatting produces no changes.
 - Merged and unruled synthetic tables, a missing page, and multiple unselected tables require review.
-- **24 automated tests**, covering both CLI entry points, the structured gate and the fixed Flask demo. The CI workflow runs this suite on Python 3.10 and 3.12.
+- **26 automated tests**, covering both CLI entry points, the structured gate and the fixed Flask demo. The CI workflow runs this suite on Python 3.10 and 3.12.
 - The older `before.json`, `after-swap.json`, and `ambiguous-overlap.json` are hand-controlled raw-schema fixtures, not model results. The older PDFium rectangle control uses known regions, not detection. The `ruled-*.json` files are actual pdfplumber outputs and comparison reports.
 
 ### Scope

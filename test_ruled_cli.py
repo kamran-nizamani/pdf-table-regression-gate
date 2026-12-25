@@ -6,7 +6,8 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-from generate_ruled_examples import generate
+from generate_ruled_examples import draw_table, generate
+from reportlab.pdfgen import canvas
 
 ROOT = Path(__file__).parent.resolve()
 ORIGINAL = ROOT / "examples" / "synthetic-table.pdf"
@@ -26,8 +27,8 @@ class RuledCliTests(unittest.TestCase):
     def extract(self, pdf, *args):
         return self.run_cli("extract_table.py", pdf, "--page", 1, *args)
 
-    def compare_pdfs(self, after):
-        before = self.extract(ORIGINAL)
+    def compare_pdfs(self, after, before=ORIGINAL):
+        before = self.extract(before)
         after = self.extract(self.temp / after)
         for name, result in (("before", before), ("after", after)):
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -50,6 +51,22 @@ class RuledCliTests(unittest.TestCase):
         r = self.compare_pdfs("same-table-reformatted.pdf")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.loads(r.stdout)["status"], "unchanged")
+
+    def test_pdf_to_pdf_changed_unit_context_requires_review(self):
+        inputs = []
+        for unit in ("thousands", "millions"):
+            path = self.temp / f"{unit}.pdf"
+            c = canvas.Canvas(str(path), pagesize=(420, 460), invariant=1)
+            draw_table(c, ((f"Metric ({unit})", "FY2025 (USD)"),
+                           ("Revenue", "1,200"), ("Cost", "(400)")))
+            c.showPage()
+            c.save()
+            inputs.append(path)
+        r = self.compare_pdfs(inputs[1].name, before=inputs[0])
+        self.assertEqual(r.returncode, 2, r.stdout)
+        result = json.loads(r.stdout)
+        self.assertEqual(result["status"], "review_needed")
+        self.assertIn("row-label heading changed", result["reason"].lower())
 
     def test_pdf_to_pdf_swap(self):
         r = self.compare_pdfs("changed-table-swapped.pdf")
