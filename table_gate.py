@@ -15,8 +15,14 @@ MAX_RAW_TEXT = 1024
 NUMBER = re.compile(r"([+-]?)(?:\$)?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)", re.ASCII)
 
 
+# ASCII fullwidth forms are accepted formatting. Do not apply broad NFKC:
+# e.g. FY2025¹ and FY20251, or m² and m2, are distinct headings.
+LABEL_WIDTH = {code: code - 0xFEE0 for code in range(0xFF01, 0xFF5F)}
+
+
 def label(text):
-    return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
+    normalized = unicodedata.normalize("NFC", text.translate(LABEL_WIDTH))
+    return " ".join(unicodedata.normalize("NFC", normalized.casefold()).split())
 
 
 # Only the width variants of the supported numeric alphabet and the

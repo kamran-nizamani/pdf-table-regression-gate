@@ -68,6 +68,23 @@ class RuledCliTests(unittest.TestCase):
         self.assertEqual(result["status"], "review_needed")
         self.assertIn("row-label heading changed", result["reason"].lower())
 
+    def test_pdf_label_footnote_does_not_alias_plain_digit(self):
+        inputs = []
+        for i, heading in enumerate(("Metric¹", "Metric1")):
+            path = self.temp / f"label-{i}.pdf"
+            c = canvas.Canvas(str(path), pagesize=(420, 460), invariant=1)
+            draw_table(c, ((heading, "FY2025 (USD)"),
+                           ("Revenue", "1,200"), ("Cost", "(400)")))
+            c.showPage()
+            c.save()
+            inputs.append(path)
+        result = self.compare_pdfs(inputs[1].name, before=inputs[0])
+        for filename, expected in (("before.json", "Metric¹"), ("after.json", "Metric1")):
+            extracted = json.loads((self.temp / filename).read_text(encoding="utf-8"))
+            self.assertEqual(extracted["data"]["table_cells"][0]["text"], expected)
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("row-label heading changed", json.loads(result.stdout)["reason"].lower())
+
     def test_footnote_glyph_is_not_a_numeric_digit(self):
         from extract_table import extract_ruled
         pdf = self.temp / "amount-footnote.pdf"
