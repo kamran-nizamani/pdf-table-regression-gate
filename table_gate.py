@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from decimal import Decimal
+from math import isfinite
 import re
 import unicodedata
 
@@ -183,6 +184,26 @@ def compare(before, after):
     return {"status": "changed" if changes else "unchanged", "changes": changes}
 
 
+def unique_json_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ReviewNeeded(f"Duplicate JSON field: {key[:80]!r}")
+        result[key] = value
+    return result
+
+
+def reject_nonfinite(token):
+    raise ReviewNeeded("Non-finite JSON number")
+
+
+def finite_json_float(token):
+    value = float(token)
+    if not isfinite(value):
+        reject_nonfinite(token)
+    return value
+
+
 def main(argv=None):
     import argparse
     import json
@@ -198,7 +219,9 @@ def main(argv=None):
                 payload = file.read(8_000_001)
             if len(payload) > 8_000_000:
                 raise ReviewNeeded("Table JSON exceeds byte limit")
-            sources.append(json.loads(payload))
+            sources.append(json.loads(payload, object_pairs_hook=unique_json_fields,
+                                      parse_constant=reject_nonfinite,
+                                      parse_float=finite_json_float))
         result = compare(*sources)
     except (OSError, ValueError, RecursionError) as e:
         result = {"status": "review_needed", "reason": str(e), "changes": []}
