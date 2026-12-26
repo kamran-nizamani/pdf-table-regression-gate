@@ -19,8 +19,14 @@ def label(text):
     return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
 
 
+# Only the width variants of the supported numeric alphabet and the
+# mathematical minus sign are equivalent formatting. Broad compatibility
+# normalization would turn superscripts/footnote markers into value digits.
+AMOUNT_CHARACTERS = str.maketrans("０１２３４５６７８９＋－＄，．（）−", "0123456789+-$,.()-")
+
+
 def amount(text):
-    s = unicodedata.normalize("NFKC", text).strip().replace("−", "-")
+    s = text.translate(AMOUNT_CHARACTERS).strip()
     parens = s.startswith("(") and s.endswith(")")
     match = NUMBER.fullmatch(s[1:-1].strip() if parens else s)
     if not match or (parens and match[1]):
@@ -89,7 +95,7 @@ def read_cells(table):
     return nr, nc, occupied
 
 
-def index_table(table):
+def _index_table(table):
     nr, nc, raw = read_cells(table)
     cols = []
     if (0, 0) not in raw or not label(raw[0, 0].text) or raw[0, 0].span[3] != 1:
@@ -119,13 +125,44 @@ def index_table(table):
             result[row_label, heading] = (number, value)
     if not result:
         raise ReviewNeeded("Table has no observable value cells")
-    return result
+    return result, row_labels, set(cols), label(raw[0, 0].text)
+
+
+def index_table(table):
+    """Return the observed cell index (uncovered positions are not blank cells)."""
+    indexed, _, _, _ = _index_table(table)
+    return indexed
 
 
 def compare(before, after):
     """Return explicit review state or numeric changes. Offsets and bbox are evidence only."""
     try:
-        a, b = index_table(before), index_table(after)
+        a, a_rows, a_cols, a_row_heading = _index_table(before)
+        b, b_rows, b_cols, b_row_heading = _index_table(after)
+        # The corner heading can carry unit/scale or metric context for all
+        # otherwise identical numeric keys. Do not assume the same semantics.
+        if a_row_heading != b_row_heading:
+            raise ReviewNeeded("Row-label heading changed; verify table identity and units")
+        # A changed axis with no observed values would be invisible in the
+        # numeric-key diff. Request review instead of silently passing it.
+        for side, values, rows, cols in (
+                ("before", a, a_rows - b_rows, a_cols - b_cols),
+                ("after", b, b_rows - a_rows, b_cols - a_cols)):
+            visible_rows = {row for row, _ in values}
+            visible_cols = {heading for _, heading in values}
+            if rows - visible_rows:
+                raise ReviewNeeded(f"{side}: changed row label has no observed value cells")
+            if cols - visible_cols:
+                raise ReviewNeeded(f"{side}: changed column heading has no observed value cells")
+        # A shared semantic position missing from both versions never enters
+        # the key union below. There is no evidence those values agree, even
+        # when other observed positions match (or have detectable changes).
+        # Both input grids are bounded by MAX_POSITIONS, so their intersection
+        # can be checked without expanding an unbounded Cartesian product.
+        shared_cols = a_cols & b_cols
+        if any((row, col) not in a and (row, col) not in b
+               for row in a_rows & b_rows for col in shared_cols):
+            raise ReviewNeeded("Shared row/column value is unobserved in both tables")
     except ReviewNeeded as e:
         return {"status": "review_needed", "reason": str(e), "changes": []}
     changes = []

@@ -2,6 +2,11 @@
 
 from copy import deepcopy
 import unittest
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 from io import BytesIO
 
 from table_gate import compare
@@ -57,6 +62,20 @@ class GateTests(unittest.TestCase):
                              ("Revenue", "$1200")))
         self.assertEqual(compare(fixture(), different)["status"], "unchanged")
 
+    def test_changed_row_label_heading_requires_review(self):
+        a = fixture((("Metric (thousands)", "FY2025 (USD)"),
+                     ("Revenue", "1,200"), ("Cost", "(400)")))
+        b = fixture((("Metric (millions)", "FY2025 (USD)"),
+                     ("Revenue", "1,200"), ("Cost", "(400)")))
+        for before, after in ((a, b), (b, a)):
+            with self.subTest(before=before["data"]["table_cells"][0]["text"]):
+                result = compare(before, after)
+                self.assertEqual(result["status"], "review_needed")
+                self.assertIn("row-label heading changed", result["reason"].lower())
+                self.assertEqual(result["changes"], [])
+        b["data"]["table_cells"][3]["text"] = "1,300"
+        self.assertEqual(compare(a, b)["status"], "review_needed")
+
     def test_swap_flags_two_semantic_keys_and_keeps_evidence(self):
         a = fixture()
         b = deepcopy(a)
@@ -76,6 +95,80 @@ class GateTests(unittest.TestCase):
         b = fixture((("Metric", "FY2025 (USD)"), ("Revenue", None), ("Cost", "(400)")))
         self.assertEqual(compare(a, b)["changes"][0]["kind"], "removed")
 
+    def test_same_unobserved_value_cannot_be_certified(self):
+        a = fixture((("Metric", "FY2025", "FY2024"),
+                     ("Revenue", "1200", None), ("Cost", "400", "500")))
+        b = fixture((("Metric", "FY2024", "FY2025"),
+                     ("Cost", "500", "400"), ("Revenue", None, "1200")))
+        for before, after in ((a, b), (b, a), (a, a)):
+            with self.subTest(rows=before["data"]["num_rows"]):
+                result = compare(before, after)
+                self.assertEqual(result["status"], "review_needed")
+                self.assertIn("unobserved in both", result["reason"])
+                self.assertEqual(result["changes"], [])
+
+    def test_shared_unobserved_value_not_hidden_by_another_change(self):
+        a = fixture((("Metric", "FY2025"), ("Revenue", "1200"), ("Cost", None)))
+        b = fixture((("Metric", "FY2025"), ("Revenue", "1300"), ("Cost", None)))
+        result = compare(a, b)
+        self.assertEqual(result["status"], "review_needed")
+        self.assertIn("unobserved in both", result["reason"])
+
+    def test_explicit_blank_in_both_is_observed_and_can_pass(self):
+        a = fixture((("Metric", "FY2025"), ("Revenue", "1200"), ("Cost", "")))
+        b = fixture((("Metric", "FY2025"), ("Revenue", "$1,200"), ("Cost", " ")))
+        self.assertEqual(compare(a, b)["status"], "unchanged")
+
+    def test_unobserved_added_or_removed_row_requires_review(self):
+        a = fixture()
+        b = fixture((("Metric", "FY2025 (USD)"), ("Revenue", "1,200"),
+                     ("Cost", "(400)"), ("Tax", None)))
+        for before, after in ((a, b), (b, a)):
+            with self.subTest(before=before["data"]["num_rows"]):
+                result = compare(before, after)
+                self.assertEqual(result["status"], "review_needed")
+                self.assertIn("changed row label", result["reason"])
+
+    def test_unobserved_added_or_removed_column_requires_review(self):
+        a = fixture()
+        b = fixture((("Metric", "FY2025 (USD)", "FY2024 (USD)"),
+                     ("Revenue", "1,200", None), ("Cost", "(400)", None)))
+        for before, after in ((a, b), (b, a)):
+            with self.subTest(before=before["data"]["num_cols"]):
+                result = compare(before, after)
+                self.assertEqual(result["status"], "review_needed")
+                self.assertIn("changed column heading", result["reason"])
+
+    def test_observed_blank_on_added_axis_remains_a_change(self):
+        a = fixture()
+        b = fixture((("Metric", "FY2025 (USD)"), ("Revenue", "1,200"),
+                     ("Cost", "(400)"), ("Tax", "")))
+        result = compare(a, b)
+        self.assertEqual(result["status"], "changed")
+        self.assertEqual(result["changes"][0]["kind"], "added")
+        self.assertEqual(result["changes"][0]["after"]["text"], "")
+
+    def test_unobserved_axis_does_not_get_hidden_by_other_changes(self):
+        a = fixture()
+        b = fixture((("Metric", "FY2025 (USD)"), ("Revenue", "1,300"),
+                     ("Cost", "(400)"), ("Tax", None)))
+        self.assertEqual(compare(a, b)["status"], "review_needed")
+
+    def test_cli_exits_review_on_unobserved_changed_axis(self):
+        a = fixture()
+        b = fixture((("Metric", "FY2025 (USD)"), ("Revenue", "1,200"),
+                     ("Cost", "(400)"), ("Tax", None)))
+        with tempfile.TemporaryDirectory() as directory:
+            before, after = Path(directory) / "before.json", Path(directory) / "after.json"
+            before.write_text(json.dumps(a), encoding="utf-8")
+            after.write_text(json.dumps(b), encoding="utf-8")
+            run = subprocess.run(
+                [sys.executable, str(Path(__file__).with_name("table_gate.py")), str(before), str(after)],
+                capture_output=True, text=True, timeout=10,
+            )
+        self.assertEqual(run.returncode, 2)
+        self.assertEqual(json.loads(run.stdout)["status"], "review_needed")
+
     def test_overlap_with_spanning_header_abstains(self):
         a = fixture((("Metric", "FY2025", "FY2024"), ("Revenue", "1200", "1100")))
         b = deepcopy(a)
@@ -92,6 +185,22 @@ class GateTests(unittest.TestCase):
     def test_duplicate_normalized_row_abstains(self):
         b = fixture((("Metric", "FY2025"), ("Revenue", "1200"), (" revenue ", "1100")))
         self.assertIn("repeated row", compare(b, b)["reason"])
+
+    def test_compatibility_digits_are_not_silently_turned_into_amounts(self):
+        for annotated, ordinary in (("1200¹", "12001"), ("10²", "102"), ("①200", "1200"),
+                                    ("⑩", "10"), ("１２３⁴", "1234")):
+            a = fixture((("Metric", "FY2025"), ("Revenue", annotated)))
+            b = fixture((("Metric", "FY2025"), ("Revenue", ordinary)))
+            for before, after in ((a, b), (b, a), (a, a)):
+                with self.subTest(annotated=annotated, ordinary=ordinary):
+                    result = compare(before, after)
+                    self.assertEqual(result["status"], "review_needed")
+                    self.assertIn("Unsupported amount", result["reason"])
+
+    def test_fullwidth_amounts_and_unicode_minus_keep_equivalent_values(self):
+        a = fixture((("Metric", "FY2025"), ("Revenue", "＄１，２００．００"), ("Cost", "（４００）")))
+        b = fixture((("Metric", "FY2025"), ("Revenue", "$1200"), ("Cost", "−400")))
+        self.assertEqual(compare(a, b)["status"], "unchanged")
 
     def test_large_accounting_number_is_exact(self):
         n = "12345678901234567890123456789012.99"
