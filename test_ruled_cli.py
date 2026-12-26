@@ -68,6 +68,19 @@ class RuledCliTests(unittest.TestCase):
         self.assertEqual(result["status"], "review_needed")
         self.assertIn("row-label heading changed", result["reason"].lower())
 
+    def test_footnote_glyph_is_not_a_numeric_digit(self):
+        from extract_table import extract_ruled
+        pdf = self.temp / "amount-footnote.pdf"
+        c = canvas.Canvas(str(pdf), pagesize=(420, 460), invariant=1)
+        draw_table(c, (("Metric", "FY2025 (USD)"), ("Revenue", "1200¹"), ("Cost", "(400)")))
+        c.showPage()
+        c.save()
+        raw = extract_ruled(pdf, 1, None)
+        self.assertEqual(raw["data"]["table_cells"][3]["text"], "1200¹")
+        result = self.extract(pdf)
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertIn("Unsupported amount", result.stderr)
+
     def test_pdf_to_pdf_swap(self):
         r = self.compare_pdfs("changed-table-swapped.pdf")
         self.assertEqual(r.returncode, 1, r.stderr)

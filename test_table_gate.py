@@ -162,6 +162,22 @@ class GateTests(unittest.TestCase):
         b = fixture((("Metric", "FY2025"), ("Revenue", "1200"), (" revenue ", "1100")))
         self.assertIn("repeated row", compare(b, b)["reason"])
 
+    def test_compatibility_digits_are_not_silently_turned_into_amounts(self):
+        for annotated, ordinary in (("1200¹", "12001"), ("10²", "102"), ("①200", "1200"),
+                                    ("⑩", "10"), ("１２３⁴", "1234")):
+            a = fixture((("Metric", "FY2025"), ("Revenue", annotated)))
+            b = fixture((("Metric", "FY2025"), ("Revenue", ordinary)))
+            for before, after in ((a, b), (b, a), (a, a)):
+                with self.subTest(annotated=annotated, ordinary=ordinary):
+                    result = compare(before, after)
+                    self.assertEqual(result["status"], "review_needed")
+                    self.assertIn("Unsupported amount", result["reason"])
+
+    def test_fullwidth_amounts_and_unicode_minus_keep_equivalent_values(self):
+        a = fixture((("Metric", "FY2025"), ("Revenue", "＄１，２００．００"), ("Cost", "（４００）")))
+        b = fixture((("Metric", "FY2025"), ("Revenue", "$1200"), ("Cost", "−400")))
+        self.assertEqual(compare(a, b)["status"], "unchanged")
+
     def test_large_accounting_number_is_exact(self):
         n = "12345678901234567890123456789012.99"
         changed_n = "12345678901234567890123456789012.98"

@@ -39,12 +39,12 @@ You can also pass individual serialized Docling TableItem objects with `data.tab
 - Automatic ruled-table detection recovers all six text cells from the synthetic original without supplied rectangles.
 - Separate altered PDF: the Cost and Revenue amounts are physically swapped in the PDF; both changes are detected. A separately rendered reordering/reformatting produces no changes.
 - Merged and unruled synthetic tables, a missing page, and multiple unselected tables require review.
-- **26 automated tests**, covering both CLI entry points, the structured gate and the fixed Flask demo. The CI workflow runs this suite on Python 3.10 and 3.12.
+- **29 automated tests**, covering both CLI entry points, the structured gate and the fixed Flask demo. The CI workflow runs this suite on Python 3.10 and 3.12.
 - The older `before.json`, `after-swap.json`, and `ambiguous-overlap.json` are hand-controlled raw-schema fixtures, not model results. The older PDFium rectangle control uses known regions, not detection. The `ruled-*.json` files are actual pdfplumber outputs and comparison reports.
 
 ### Scope
 
-This is a local MVP for a **single-page, digitally generated, explicitly ruled financial table**, not a production PDF parser or OCR tool. The first column must hold unique row labels. The first row must contain a single level of unique column headings. Body cells use plain or common US-style decimal amounts, or are explicitly blank. Unsupported amounts, merged grid/headers, and ambiguous row/header mappings need review. No claims about outside PDFs, OCR, recall, or extraction error rates. Do not treat an unchanged result as proof that values in the source are correct. Use trusted local PDFs for this engineering demo; a file size limit does not sandbox a PDF parser.
+This is a local MVP for a **single-page, digitally generated, explicitly ruled financial table**, not a production PDF parser or OCR tool. The first column must hold unique row labels. The first row must contain a single level of unique column headings. Body cells use plain or common US-style decimal amounts, or are explicitly blank. Unsupported amounts, merged grid/headers, and ambiguous row/header mappings need review. ASCII and equivalent fullwidth amount characters and the Unicode minus sign are accepted; superscript and circled digits are rejected for review rather than treated as amount digits (they may be footnote markers). No claims about outside PDFs, OCR, recall, or extraction error rates. Do not treat an unchanged result as proof that values in the source are correct. Use trusted local PDFs for this engineering demo; a file size limit does not sandbox a PDF parser.
 
 Use `python generate_ruled_examples.py` to regenerate the five synthetic variants. `examples/synthetic-table.pdf` is the original controlled fixture bundled with the baseline.
 

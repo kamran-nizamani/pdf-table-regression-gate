@@ -19,8 +19,14 @@ def label(text):
     return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
 
 
+# Only the width variants of the supported numeric alphabet and the
+# mathematical minus sign are equivalent formatting. Broad compatibility
+# normalization would turn superscripts/footnote markers into value digits.
+AMOUNT_CHARACTERS = str.maketrans("０１２３４５６７８９＋－＄，．（）−", "0123456789+-$,.()-")
+
+
 def amount(text):
-    s = unicodedata.normalize("NFKC", text).strip().replace("−", "-")
+    s = text.translate(AMOUNT_CHARACTERS).strip()
     parens = s.startswith("(") and s.endswith(")")
     match = NUMBER.fullmatch(s[1:-1].strip() if parens else s)
     if not match or (parens and match[1]):
