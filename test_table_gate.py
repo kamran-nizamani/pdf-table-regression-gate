@@ -190,6 +190,38 @@ class GateTests(unittest.TestCase):
         self.assertEqual(run.returncode, 2)
         self.assertEqual(json.loads(run.stdout)["status"], "review_needed")
 
+    def test_cli_rejects_ambiguous_or_nonfinite_json_before_scoring(self):
+        clean = json.dumps(fixture(), ensure_ascii=False)
+        bad_payloads = [
+            (clean.replace('"text": "1,200"', '"text": "1,300", "text": "1,200"'), "Duplicate JSON field"),
+            (clean.replace('"num_rows": 3', '"num_rows": 99, "num_rows": 3'), "Duplicate JSON field"),
+            (clean.replace('"bbox": null', '"bbox": {"l": NaN}', 1), "Non-finite JSON number"),
+            (clean.replace('"bbox": null', '"bbox": {"l": Infinity}', 1), "Non-finite JSON number"),
+            (clean.replace('"bbox": null', '"bbox": {"l": 1e999}', 1), "Non-finite JSON number"),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            a, b = Path(directory) / "a.json", Path(directory) / "b.json"
+            script = str(Path(__file__).with_name("table_gate.py"))
+            for payload, reason in bad_payloads:
+                self.assertNotEqual(clean, payload)
+                for before, after in ((clean, payload), (payload, clean)):
+                    with self.subTest(payload=payload[:120], reason=reason):
+                        a.write_text(before, encoding="utf-8")
+                        b.write_text(after, encoding="utf-8")
+                        run = subprocess.run([sys.executable, script, str(a), str(b)],
+                                             capture_output=True, text=True, timeout=10)
+                        self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
+                        result = json.loads(run.stdout)
+                        self.assertEqual(result["status"], "review_needed")
+                        self.assertIn(reason, result["reason"])
+                        self.assertEqual(result["changes"], [])
+            a.write_text(clean, encoding="utf-8")
+            b.write_text(clean.replace('"bbox": null', '"bbox": {"l": 10.5}', 1), encoding="utf-8")
+            run = subprocess.run([sys.executable, script, str(a), str(b)],
+                                 capture_output=True, text=True, timeout=10)
+            self.assertEqual(run.returncode, 0, run.stdout)
+            self.assertEqual(json.loads(run.stdout)["status"], "unchanged")
+
     def test_overlap_with_spanning_header_abstains(self):
         a = fixture((("Metric", "FY2025", "FY2024"), ("Revenue", "1200", "1100")))
         b = deepcopy(a)
