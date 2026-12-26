@@ -230,6 +230,25 @@ class GateTests(unittest.TestCase):
         self.assertEqual(result["status"], "review_needed")
         self.assertIn("Overlapping raw cells", result["reason"])
 
+    def test_numeric_body_header_flags_require_review(self):
+        normal = fixture()
+        # These controlled structured fixtures simulate contradictory parser
+        # metadata, not a claim that a real PDF parser behaved this way.
+        for flag in ("column_header", "row_header"):
+            suspect = deepcopy(normal)
+            suspect["data"]["table_cells"][3][flag] = True
+            for before, after in ((normal, suspect), (suspect, normal), (suspect, suspect)):
+                with self.subTest(flag=flag):
+                    result = compare(before, after)
+                    self.assertEqual(result["status"], "review_needed")
+                    self.assertIn("header-marked numeric body", result["reason"])
+                    self.assertEqual(result["changes"], [])
+        # The first-column row-label flag itself is optional, including for
+        # native parser records. This stays compatible with prior evidence.
+        unmarked = deepcopy(normal)
+        unmarked["data"]["table_cells"][2]["row_header"] = False
+        self.assertEqual(compare(normal, unmarked)["status"], "unchanged")
+
     def test_merged_column_header_without_subheaders_abstains(self):
         b = fixture((("Metric", "Years", None), ("Revenue", "1200", "1100")))
         b["data"]["table_cells"][1]["end_col_offset_idx"] = 3
