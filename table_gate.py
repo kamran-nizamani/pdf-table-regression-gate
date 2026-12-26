@@ -127,6 +127,10 @@ def _index_table(table):
             value = raw.get((row, col))
             if value is None:
                 continue
+            # A header role inside the numeric body contradicts the
+            # single-level table contract, even if its text looks numeric.
+            if value.column_header or value.row_header:
+                raise ReviewNeeded("Unexpected header-marked numeric body cell")
             # Preserve a real blank as a distinct observed cell. Uncovered positions stay missing.
             number = amount(value.text) if value.text.strip() else None
             result[row_label, heading] = (number, value)
