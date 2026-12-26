@@ -95,6 +95,30 @@ class GateTests(unittest.TestCase):
         b = fixture((("Metric", "FY2025 (USD)"), ("Revenue", None), ("Cost", "(400)")))
         self.assertEqual(compare(a, b)["changes"][0]["kind"], "removed")
 
+    def test_same_unobserved_value_cannot_be_certified(self):
+        a = fixture((("Metric", "FY2025", "FY2024"),
+                     ("Revenue", "1200", None), ("Cost", "400", "500")))
+        b = fixture((("Metric", "FY2024", "FY2025"),
+                     ("Cost", "500", "400"), ("Revenue", None, "1200")))
+        for before, after in ((a, b), (b, a), (a, a)):
+            with self.subTest(rows=before["data"]["num_rows"]):
+                result = compare(before, after)
+                self.assertEqual(result["status"], "review_needed")
+                self.assertIn("unobserved in both", result["reason"])
+                self.assertEqual(result["changes"], [])
+
+    def test_shared_unobserved_value_not_hidden_by_another_change(self):
+        a = fixture((("Metric", "FY2025"), ("Revenue", "1200"), ("Cost", None)))
+        b = fixture((("Metric", "FY2025"), ("Revenue", "1300"), ("Cost", None)))
+        result = compare(a, b)
+        self.assertEqual(result["status"], "review_needed")
+        self.assertIn("unobserved in both", result["reason"])
+
+    def test_explicit_blank_in_both_is_observed_and_can_pass(self):
+        a = fixture((("Metric", "FY2025"), ("Revenue", "1200"), ("Cost", "")))
+        b = fixture((("Metric", "FY2025"), ("Revenue", "$1,200"), ("Cost", " ")))
+        self.assertEqual(compare(a, b)["status"], "unchanged")
+
     def test_unobserved_added_or_removed_row_requires_review(self):
         a = fixture()
         b = fixture((("Metric", "FY2025 (USD)"), ("Revenue", "1,200"),

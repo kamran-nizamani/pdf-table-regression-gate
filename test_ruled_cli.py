@@ -81,6 +81,31 @@ class RuledCliTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout), (2, ""))
         self.assertIn("Unsupported amount", result.stderr)
 
+    def test_shared_extraction_omission_cannot_hide_changed_pdf_value(self):
+        # Generate an actual changed PDF; deliberately remove one raw cell
+        # from both extracted JSONs to model upstream extraction loss.
+        edited = self.temp / "shared-gap-edited.pdf"
+        c = canvas.Canvas(str(edited), pagesize=(420, 460), invariant=1)
+        draw_table(c, (("Metric", "FY2025 (USD)"), ("Revenue", "1,300"), ("Cost", "(400)")))
+        c.showPage()
+        c.save()
+        full = self.compare_pdfs(edited.name)
+        self.assertEqual(full.returncode, 1, full.stdout)
+        self.assertEqual(json.loads(full.stdout)["changes"][0]["after"]["text"], "1,300")
+        for name in ("before", "after"):
+            path = self.temp / f"{name}.json"
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            cells = raw["data"]["table_cells"]
+            self.assertEqual(len(cells), 6)
+            raw["data"]["table_cells"] = [
+                v for v in cells if (v["start_row_offset_idx"], v["start_col_offset_idx"]) != (1, 1)
+            ]
+            self.assertEqual(len(raw["data"]["table_cells"]), 5)
+            path.write_text(json.dumps(raw), encoding="utf-8")
+        omitted = self.run_cli("table_gate.py", self.temp / "before.json", self.temp / "after.json")
+        self.assertEqual(omitted.returncode, 2, omitted.stdout + omitted.stderr)
+        self.assertIn("unobserved in both", json.loads(omitted.stdout)["reason"])
+
     def test_pdf_to_pdf_swap(self):
         r = self.compare_pdfs("changed-table-swapped.pdf")
         self.assertEqual(r.returncode, 1, r.stderr)

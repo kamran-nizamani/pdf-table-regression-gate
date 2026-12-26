@@ -154,6 +154,15 @@ def compare(before, after):
                 raise ReviewNeeded(f"{side}: changed row label has no observed value cells")
             if cols - visible_cols:
                 raise ReviewNeeded(f"{side}: changed column heading has no observed value cells")
+        # A shared semantic position missing from both versions never enters
+        # the key union below. There is no evidence those values agree, even
+        # when other observed positions match (or have detectable changes).
+        # Both input grids are bounded by MAX_POSITIONS, so their intersection
+        # can be checked without expanding an unbounded Cartesian product.
+        shared_cols = a_cols & b_cols
+        if any((row, col) not in a and (row, col) not in b
+               for row in a_rows & b_rows for col in shared_cols):
+            raise ReviewNeeded("Shared row/column value is unobserved in both tables")
     except ReviewNeeded as e:
         return {"status": "review_needed", "reason": str(e), "changes": []}
     changes = []
