@@ -76,6 +76,27 @@ class GateTests(unittest.TestCase):
         b["data"]["table_cells"][3]["text"] = "1,300"
         self.assertEqual(compare(a, b)["status"], "review_needed")
 
+    def test_compatibility_glyphs_do_not_alias_label_identity(self):
+        for left, right in (("FY2025¹", "FY20251"), ("Revenue②", "Revenue2"),
+                            ("Metric ⑩", "Metric 10"), ("Area m²", "Area m2")):
+            with self.subTest(left=left, right=right):
+                # Corner heading changes need review; row and column changes
+                # must not silently disappear either.
+                a = fixture(((left, "Year"), ("Revenue", "1200")))
+                b = fixture(((right, "Year"), ("Revenue", "1200")))
+                self.assertEqual(compare(a, b)["status"], "review_needed")
+                a = fixture((("Metric", left), ("Revenue", "1200")))
+                b = fixture((("Metric", right), ("Revenue", "1200")))
+                self.assertEqual(compare(a, b)["status"], "changed")
+                a = fixture((("Metric", "Year"), (left, "1200")))
+                b = fixture((("Metric", "Year"), (right, "1200")))
+                self.assertEqual(compare(a, b)["status"], "changed")
+
+    def test_width_canonical_accents_and_whitespace_still_equivalent(self):
+        a = fixture((("Ｍｅｔｒｉｃ", "ＦＹ２０２５"), ("Café", "1200")))
+        b = fixture(((" metric ", "fy2025"), ("CAFE\u0301", "$1,200")))
+        self.assertEqual(compare(a, b)["status"], "unchanged")
+
     def test_swap_flags_two_semantic_keys_and_keeps_evidence(self):
         a = fixture()
         b = deepcopy(a)
