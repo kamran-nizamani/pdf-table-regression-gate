@@ -32,14 +32,14 @@ Compare exits **0 unchanged**, **1 changes**, or **2 review needed**. Duplicate 
 
 ### Structured input
 
-You can also pass individual serialized Docling TableItem objects with `data.table_cells` directly to `table_gate.py`. Do not use `data.grid`: it can expand merged cells, fill missing positions with empty objects, and overwrite overlaps. There is no need to install a model for this step.
+You can also pass individual serialized Docling TableItem objects with `data.table_cells` directly to `table_gate.py`. Do not use `data.grid`: it can expand merged cells, fill missing positions with empty objects, and overwrite overlaps. If a raw cell includes `row_span` or `col_span`, it must be an integer matching its half-open offsets; contradictory metadata requires review (compact fixtures may omit those fields). This follows the [Docling TableCell representation](https://docling-project.github.io/docling/reference/docling_document/) and guards against the ambiguity described in [docling-core #1180](https://github.com/docling-project/docling-core/issues/1180). It does not patch upstream Docling or establish that the native extractor produced inconsistent cells. There is no need to install a model for this step.
 
 ### What was verified
 
 - Automatic ruled-table detection recovers all six text cells from the synthetic original without supplied rectangles.
 - Separate altered PDF: the Cost and Revenue amounts are physically swapped in the PDF; both changes are detected. A separately rendered reordering/reformatting produces no changes.
 - Merged and unruled synthetic tables, a missing page, and multiple unselected tables require review.
-- **33 automated tests**, covering both CLI entry points, the structured gate and the fixed Flask demo. The CI workflow runs this suite on Python 3.10 and 3.12.
+- **42 automated tests**, covering both CLI entry points, the structured gate and the fixed Flask demo. The CI workflow runs this suite on Python 3.10 and 3.12.
 - The older `before.json`, `after-swap.json`, and `ambiguous-overlap.json` are hand-controlled raw-schema fixtures, not model results. The older PDFium rectangle control uses known regions, not detection. The `ruled-*.json` files are actual pdfplumber outputs and comparison reports.
 
 ### Scope
