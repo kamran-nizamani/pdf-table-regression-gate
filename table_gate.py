@@ -86,6 +86,12 @@ def read_cells(table):
                 and 0 <= r0 < r1 <= nr and 0 <= c0 < c1 <= nc
                 and isinstance(raw, str) and len(raw) <= MAX_RAW_TEXT):
             raise ReviewNeeded("Invalid or oversized cell span or text")
+        # Docling can carry the extent twice. Accept compact fixtures that
+        # omit explicit spans, but never silently select one contradictory
+        # representation when both are supplied.
+        for key, extent in (("row_span", r1 - r0), ("col_span", c1 - c0)):
+            if key in item and (type(item[key]) is not int or item[key] != extent):
+                raise ReviewNeeded(f"Cell {key} disagrees with offsets")
         if r0 != 0 and (r1 - r0 != 1 or c1 - c0 != 1):
             raise ReviewNeeded("Merged body cells are outside the prototype contract")
         if r0 == 0 and r1 != 1:
