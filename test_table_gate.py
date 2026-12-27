@@ -111,6 +111,55 @@ class GateTests(unittest.TestCase):
         self.assertEqual(change["after"]["page"], 1)
         self.assertEqual(change["after"]["bbox"]["l"], 20)
 
+    def test_declared_span_metadata_must_match_offsets(self):
+        clean = fixture()
+        for field in ("row_span", "col_span"):
+            for invalid in (2, 0, -1, True, "1", None):
+                for index in (0, 3):
+                    bad = deepcopy(clean)
+                    bad["data"]["table_cells"][index][field] = invalid
+                    for before, after in ((clean, bad), (bad, clean), (bad, bad)):
+                        with self.subTest(field=field, invalid=invalid, cell=index):
+                            result = compare(before, after)
+                            self.assertEqual(result["status"], "review_needed")
+                            self.assertIn(field, result["reason"])
+                            self.assertEqual(result["changes"], [])
+
+    def test_consistent_or_omitted_span_metadata_remains_accepted(self):
+        clean = fixture()
+        declared = deepcopy(clean)
+        for item in declared["data"]["table_cells"]:
+            item.update(row_span=1, col_span=1)
+        self.assertEqual(compare(clean, declared)["status"], "unchanged")
+        declared["data"]["table_cells"][3]["text"] = "1300"
+        self.assertEqual(compare(clean, declared)["status"], "changed")
+
+    def test_stored_native_span_records_still_compare(self):
+        evidence = Path(__file__).parent / "evidence" / "native"
+        def native(name):
+            return json.loads((evidence / (name + ".native-tables.json")).read_text(encoding="utf-8"))["tables"][0]
+        original = native("synthetic-table")
+        for name, status, count in (("same-table-reformatted", "unchanged", 0),
+                                    ("changed-table-swapped", "changed", 2)):
+            with self.subTest(name=name):
+                result = compare(original, native(name))
+                self.assertEqual((result["status"], len(result["changes"])), (status, count))
+
+    def test_cli_rejects_conflicting_span_metadata(self):
+        clean = fixture()
+        bad = deepcopy(clean)
+        bad["data"]["table_cells"][3]["col_span"] = 2
+        with tempfile.TemporaryDirectory() as directory:
+            before, after = Path(directory) / "before.json", Path(directory) / "after.json"
+            before.write_text(json.dumps(clean), encoding="utf-8")
+            after.write_text(json.dumps(bad), encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(Path(__file__).with_name("table_gate.py")), str(before), str(after)],
+                capture_output=True, text=True, timeout=10,
+            )
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("col_span", json.loads(result.stdout)["reason"])
+
     def test_explicit_blank_differs_from_missing(self):
         a = fixture((("Metric", "FY2025 (USD)"), ("Revenue", ""), ("Cost", "(400)")))
         b = fixture((("Metric", "FY2025 (USD)"), ("Revenue", None), ("Cost", "(400)")))
