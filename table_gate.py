@@ -92,6 +92,14 @@ def read_cells(table):
         for key, extent in (("row_span", r1 - r0), ("col_span", c1 - c0)):
             if key in item and (type(item[key]) is not int or item[key] != extent):
                 raise ReviewNeeded(f"Cell {key} disagrees with offsets")
+        # Header roles affect the semantic index, so a malformed flag must
+        # not silently act like False. Compact records may omit these fields.
+        for key in ("column_header", "row_header", "row_section"):
+            if key in item and type(item[key]) is not bool:
+                raise ReviewNeeded(f"Cell {key} must be a boolean")
+        # Section titles introduce grouping beyond a flat row-label index.
+        if item.get("row_section") is True:
+            raise ReviewNeeded("Row section title is outside the prototype contract")
         if r0 != 0 and (r1 - r0 != 1 or c1 - c0 != 1):
             raise ReviewNeeded("Merged body cells are outside the prototype contract")
         if r0 == 0 and r1 != 1:
