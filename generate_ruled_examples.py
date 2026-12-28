@@ -9,7 +9,7 @@ REORDERED = (NORMAL[0], ("Cost", "-400"), ("Revenue", "$1200"))
 
 
 def draw_table(c, rows, *, x0=40, top=220, merged_header=False, ruled=True):
-    xs = [x0 + i * 160 for i in range(3)]
+    xs = [x0 + i * 160 for i in range(len(rows[0]) + 1)]
     ys = [top - i * 36 for i in range(len(rows) + 1)]
     c.setFont("Helvetica", 12)
     if ruled:
