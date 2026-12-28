@@ -131,6 +131,67 @@ class RuledCliTests(unittest.TestCase):
                          [("cost", "(400)", "1,200"), ("revenue", "1,200", "(400)")])
         self.assertEqual(changes[0]["after"]["page"], 1)
 
+    def test_pdf_column_shift_with_explicit_blank_preserves_number_bag_not_associations(self):
+        # Original synthetic flat budget table. The changed PDF deliberately
+        # shifts two amounts and one explicitly empty cell across three columns.
+        # This exercises our extractor, not MinerU or a real datasheet.
+        samples = {
+            "range-original.pdf": (("Metric", "Minimum", "Typical", "Maximum"),
+                                   ("Budget", "", "12", "48"), ("Reserve", "4", "8", "16")),
+            "range-shifted.pdf": (("Metric", "Minimum", "Typical", "Maximum"),
+                                  ("Budget", "12", "48", ""), ("Reserve", "4", "8", "16")),
+            "range-equivalent.pdf": ((" metric ", "Maximum", "Minimum", "Typical"),
+                                     ("Reserve", "16.00", "4.0", "8.00"),
+                                     ("Budget", "48.0", " ", "12.00")),
+        }
+        for name, rows in samples.items():
+            c = canvas.Canvas(str(self.temp / name), pagesize=(740, 460), invariant=1)
+            draw_table(c, rows)
+            c.showPage()
+            c.save()
+
+        original = self.temp / "range-original.pdf"
+        shifted = self.temp / "range-shifted.pdf"
+        run = self.compare_pdfs(shifted.name, before=original)
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        # Inspect actual extracted cells; no missing values or fabricated geometry.
+        extracted = []
+        for name in ("before", "after"):
+            raw = json.loads((self.temp / f"{name}.json").read_text(encoding="utf-8"))
+            cells = raw["data"]["table_cells"]
+            self.assertEqual((raw["data"]["num_rows"], raw["data"]["num_cols"]), (3, 4))
+            self.assertEqual(len(cells), 12)
+            budget_values = [x["text"] for x in cells
+                             if x["start_row_offset_idx"] == 1 and x["start_col_offset_idx"] > 0]
+            extracted.append(budget_values)
+        self.assertEqual(extracted, [["", "12", "48"], ["12", "48", ""]])
+        self.assertEqual(sorted(extracted[0]), sorted(extracted[1]))
+
+        output = json.loads(run.stdout)
+        self.assertEqual(output["status"], "changed")
+        changes = output["changes"]
+        self.assertEqual([(x["row"], x["heading"], x["kind"], x["before"]["text"], x["after"]["text"])
+                          for x in changes],
+                         [("budget", "maximum", "changed", "48", ""),
+                          ("budget", "minimum", "changed", "", "12"),
+                          ("budget", "typical", "changed", "12", "48")])
+        for change in changes:
+            for side in ("before", "after"):
+                evidence = change[side]
+                self.assertEqual(evidence["page"], 1)
+                self.assertEqual(evidence["bbox"]["coord_origin"], "TOPLEFT")
+            self.assertEqual(change["before"]["span"], change["after"]["span"])
+
+        equivalent = self.compare_pdfs("range-equivalent.pdf", before=original)
+        self.assertEqual(equivalent.returncode, 0, equivalent.stdout + equivalent.stderr)
+        self.assertEqual(json.loads(equivalent.stdout), {"status": "unchanged", "changes": []})
+
+        # Comparing the same shifted source twice says only that the extracts
+        # agree. It does not establish ground truth against the original.
+        repeated = self.compare_pdfs(shifted.name, before=shifted)
+        self.assertEqual(repeated.returncode, 0, repeated.stdout + repeated.stderr)
+        self.assertEqual(json.loads(repeated.stdout), {"status": "unchanged", "changes": []})
+
     def test_no_table_does_not_fake_success(self):
         r = self.extract(self.temp / "unsupported-unruled.pdf")
         self.assertEqual(r.returncode, 2)
