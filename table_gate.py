@@ -222,6 +222,27 @@ def finite_json_float(token):
     return value
 
 
+
+def validate_json_unicode(value):
+    """Reject invalid Unicode scalar strings before indexing or reporting."""
+    # Python's JSON decoder accepts unpaired surrogate escapes (including in
+    # otherwise unused metadata). Such strings cannot be emitted as UTF-8.
+    pending = [value]
+    while pending:
+        current = pending.pop()
+        if isinstance(current, str):
+            try:
+                current.encode("utf-8")
+            except UnicodeEncodeError as exc:
+                raise ReviewNeeded("Unpaired Unicode surrogate in table JSON") from exc
+        elif isinstance(current, dict):
+            pending.extend(current)
+            pending.extend(current.values())
+        elif isinstance(current, list):
+            pending.extend(current)
+    return value
+
+
 def main(argv=None):
     import argparse
     import json
@@ -237,9 +258,10 @@ def main(argv=None):
                 payload = file.read(8_000_001)
             if len(payload) > 8_000_000:
                 raise ReviewNeeded("Table JSON exceeds byte limit")
-            sources.append(json.loads(payload, object_pairs_hook=unique_json_fields,
-                                      parse_constant=reject_nonfinite,
-                                      parse_float=finite_json_float))
+            table = json.loads(payload, object_pairs_hook=unique_json_fields,
+                               parse_constant=reject_nonfinite,
+                               parse_float=finite_json_float)
+            sources.append(validate_json_unicode(table))
         result = compare(*sources)
     except (OSError, ValueError, RecursionError) as e:
         result = {"status": "review_needed", "reason": str(e), "changes": []}
