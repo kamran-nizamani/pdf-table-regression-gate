@@ -125,6 +125,59 @@ class GateTests(unittest.TestCase):
                             self.assertIn(field, result["reason"])
                             self.assertEqual(result["changes"], [])
 
+    def test_malformed_header_roles_never_become_unmarked(self):
+        clean = fixture()
+        for flag in ("column_header", "row_header", "row_section"):
+            for invalid in (1, 0, "true", "false", None, [], {}):
+                for index in (0, 2, 3):
+                    bad = deepcopy(clean)
+                    bad["data"]["table_cells"][index][flag] = invalid
+                    for before, after in ((clean, bad), (bad, clean), (bad, bad)):
+                        with self.subTest(flag=flag, invalid=invalid, index=index):
+                            result = compare(before, after)
+                            self.assertEqual(result["status"], "review_needed")
+                            self.assertIn(flag, result["reason"])
+                            self.assertEqual(result["changes"], [])
+
+    def test_row_sections_require_review_not_flattening(self):
+        clean = fixture()
+        for index in (0, 2, 3):
+            bad = deepcopy(clean)
+            bad["data"]["table_cells"][index]["row_section"] = True
+            for before, after in ((clean, bad), (bad, clean), (bad, bad)):
+                with self.subTest(index=index):
+                    result = compare(before, after)
+                    self.assertEqual(result["status"], "review_needed")
+                    self.assertIn("section", result["reason"].lower())
+                    self.assertEqual(result["changes"], [])
+
+    def test_omitted_or_boolean_roles_remain_compatible(self):
+        clean = fixture()
+        compact = deepcopy(clean)
+        for item in compact["data"]["table_cells"]:
+            for flag in ("column_header", "row_header", "row_section"):
+                item.pop(flag, None)
+        self.assertEqual(compare(clean, compact)["status"], "unchanged")
+        for item in compact["data"]["table_cells"]:
+            item.update(column_header=False, row_header=False, row_section=False)
+        self.assertEqual(compare(clean, compact)["status"], "unchanged")
+
+    def test_cli_rejects_semantic_role_metadata(self):
+        clean = fixture()
+        for flag, value in (("column_header", "true"), ("row_header", 1), ("row_section", True)):
+            with self.subTest(flag=flag), tempfile.TemporaryDirectory() as directory:
+                bad = deepcopy(clean)
+                bad["data"]["table_cells"][3][flag] = value
+                before, after = Path(directory) / "before.json", Path(directory) / "after.json"
+                before.write_text(json.dumps(clean), encoding="utf-8")
+                after.write_text(json.dumps(bad), encoding="utf-8")
+                result = subprocess.run(
+                    [sys.executable, str(Path(__file__).with_name("table_gate.py")), str(before), str(after)],
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertEqual(json.loads(result.stdout)["status"], "review_needed")
+
     def test_consistent_or_omitted_span_metadata_remains_accepted(self):
         clean = fixture()
         declared = deepcopy(clean)
