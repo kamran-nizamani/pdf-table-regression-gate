@@ -192,6 +192,38 @@ class RuledCliTests(unittest.TestCase):
         self.assertEqual(repeated.returncode, 0, repeated.stdout + repeated.stderr)
         self.assertEqual(json.loads(repeated.stdout), {"status": "unchanged", "changes": []})
 
+    def test_ruled_table_must_fit_visible_media_and_crop_bounds(self):
+        rows = (("Metric", "FY2025 (USD)"), ("Revenue", "1,200"), ("Cost", "(400)"))
+        # The ruled grid spans x=40..360 in both PDFs. pdfplumber's normal
+        # page extraction can still see clipped vector lines AND text.
+        # The approved extractor must not emit the hidden numeric values.
+        cases = [
+            ("media-clipped", (225, 460), None, False),
+            ("crop-right-clipped", (420, 460), (0, 0, 225, 460), False),
+            ("crop-left-clipped", (420, 460), (100, 0, 420, 460), False),
+            ("crop-bottom-clipped", (420, 460), (0, 140, 420, 460), False),
+            ("media-contained", (360, 460), None, True),
+            ("crop-contained", (420, 460), (40, 112, 360, 220), True),
+        ]
+        for name, size, crop, accepted in cases:
+            with self.subTest(name=name):
+                path = self.temp / f"{name}.pdf"
+                c = canvas.Canvas(str(path), pagesize=size, invariant=1)
+                if crop is not None:
+                    c.setCropBox(crop)
+                draw_table(c, rows)
+                c.showPage()
+                c.save()
+                run = self.extract(path)
+                if accepted:
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    extracted = json.loads(run.stdout)
+                    self.assertEqual([item["text"] for item in extracted["data"]["table_cells"]],
+                                     [word for row in rows for word in row])
+                else:
+                    self.assertEqual((run.returncode, run.stdout), (2, ""))
+                    self.assertIn("visible page bounds", run.stderr)
+
     def test_no_table_does_not_fake_success(self):
         r = self.extract(self.temp / "unsupported-unruled.pdf")
         self.assertEqual(r.returncode, 2)
