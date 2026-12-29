@@ -31,6 +31,17 @@ def extract_ruled(path, page_number, table_number):
         if ix > len(tables):
             raise ReviewNeeded(f"Page has {len(tables)} tables, not {ix}")
         table = tables[ix - 1]
+        # pdfplumber finds vector rulings/text outside the displayed page, too.
+        # Its page.bbox and cropbox share top-left coordinates with table.bbox.
+        # Require the selected grid to fit both (their visible intersection),
+        # rather than compare values hidden by a page/crop boundary.
+        x0, top, x1, bottom = table.bbox
+        for bounds in (page.bbox, page.cropbox):
+            left, page_top, right, page_bottom = bounds
+            if not (all(isfinite(z) for z in (*table.bbox, *bounds))
+                    and left <= x0 < x1 <= right
+                    and page_top <= top < bottom <= page_bottom):
+                raise ReviewNeeded("Selected ruled table exceeds visible page bounds (MediaBox/CropBox)")
         rows = [row.cells for row in table.rows]
         if len(rows) < 2 or len(rows[0]) < 2 or len(rows[0]) * len(rows) > MAX_POSITIONS:
             raise ReviewNeeded("Unsupported ruled table dimensions")
