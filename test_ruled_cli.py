@@ -224,6 +224,42 @@ class RuledCliTests(unittest.TestCase):
                     self.assertEqual((run.returncode, run.stdout), (2, ""))
                     self.assertIn("visible page bounds", run.stderr)
 
+    def test_coincident_text_objects_require_review_in_selected_table(self):
+        rows = (("Metric", "FY2025 (USD)"), ("Revenue", "123"), ("Cost", "400"))
+        for kind, extra, accepted in (
+                ("overprinted-amount", (209, 160, "123"), False),
+                ("overprinted-heading", (209, 196, "FY2025 (USD)"), False),
+                ("unrelated-overprinted-text", (50, 400, "Note"), True),
+                ("plain", None, True)):
+            with self.subTest(kind=kind):
+                pdf = self.temp / f"{kind}.pdf"
+                c = canvas.Canvas(str(pdf), pagesize=(420, 460), invariant=1)
+                draw_table(c, rows)
+                if extra is not None:
+                    if accepted:
+                        c.drawString(*extra)
+                    c.drawString(*extra)
+                c.showPage()
+                c.save()
+                result = self.extract(pdf)
+                if accepted:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(json.loads(result.stdout)["data"]["table_cells"][3]["text"], "123")
+                else:
+                    self.assertEqual((result.returncode, result.stdout), (2, ""))
+                    self.assertIn("Coincident duplicate glyph", result.stderr)
+
+        # A visibly different plain value is valid; repeated digits at
+        # distinct positions are not duplicate text objects.
+        pdf = self.temp / "plain-repeated-digits.pdf"
+        c = canvas.Canvas(str(pdf), pagesize=(420, 460), invariant=1)
+        draw_table(c, (rows[0], ("Revenue", "112233"), rows[2]))
+        c.showPage()
+        c.save()
+        result = self.extract(pdf)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["data"]["table_cells"][3]["text"], "112233")
+
     def test_no_table_does_not_fake_success(self):
         r = self.extract(self.temp / "unsupported-unruled.pdf")
         self.assertEqual(r.returncode, 2)
