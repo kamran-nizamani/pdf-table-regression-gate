@@ -1,6 +1,7 @@
 """Extract one explicitly selected digital PDF table into the gate's raw-cell schema."""
 
 import argparse
+from bisect import bisect_right
 import json
 from math import isfinite
 from pathlib import Path
@@ -65,6 +66,17 @@ def extract_ruled(path, page_number, table_number):
         seen_glyphs = set()
         for char in page.chars:
             gx0, gt, gx1, gb = (char[k] for k in ("x0", "top", "x1", "bottom"))
+            # A midpoint alone cannot disambiguate a non-whitespace glyph
+            # that overlaps two cells or straddles the outside grid edge.
+            # Include partly overlapping glyphs even when their midpoint
+            # would be discarded. Merely touching a boundary is allowed.
+            if (char["text"].strip()
+                    and max(x0, gx0) < min(x1, gx1)
+                    and max(top, gt) < min(bottom, gb)):
+                xi, yi = bisect_right(xs, gx0), bisect_right(ys, gt)
+                if ((xi < len(xs) and xs[xi] < gx1)
+                        or (yi < len(ys) and ys[yi] < gb)):
+                    raise ReviewNeeded("Glyph crosses a ruled cell boundary")
             if not (x0 <= (gx0 + gx1) / 2 < x1 and top <= (gt + gb) / 2 < bottom):
                 continue
             key = (char["text"], gx0, gt, gx1, gb)
