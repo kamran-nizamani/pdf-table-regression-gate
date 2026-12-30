@@ -57,6 +57,20 @@ def extract_ruled(path, page_number, table_number):
                 or any(box != (xs[c], ys[r], xs[c + 1], ys[r + 1])
                        for r, row in enumerate(rows) for c, box in enumerate(row))):
             raise ReviewNeeded("Merged, missing, or irregular ruled cells")
+        # Match pdfplumber's half-open midpoint inclusion rule for this
+        # selected grid. Duplicate text objects can appear as one visible
+        # glyph but be concatenated into a different extracted amount.
+        # Refuse exact coincident glyphs instead of guessing which one is
+        # meaningful. Do not reject unrelated duplicates outside the grid.
+        seen_glyphs = set()
+        for char in page.chars:
+            gx0, gt, gx1, gb = (char[k] for k in ("x0", "top", "x1", "bottom"))
+            if not (x0 <= (gx0 + gx1) / 2 < x1 and top <= (gt + gb) / 2 < bottom):
+                continue
+            key = (char["text"], gx0, gt, gx1, gb)
+            if key in seen_glyphs:
+                raise ReviewNeeded("Coincident duplicate glyph in selected ruled table")
+            seen_glyphs.add(key)
         values = table.extract()
         cells = []
         for r, (row, texts) in enumerate(zip(rows, values, strict=True)):
