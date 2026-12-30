@@ -224,6 +224,37 @@ class RuledCliTests(unittest.TestCase):
                     self.assertEqual((run.returncode, run.stdout), (2, ""))
                     self.assertIn("visible page bounds", run.stderr)
 
+    def test_glyphs_crossing_grid_or_cell_boundaries_require_review(self):
+        rows = (("Metric", "FY2025 (USD)"), ("Revenue", ""), ("Cost", "400"))
+        cases = (
+            # Internal line x=200: midpoint is inside the numeric cell.
+            ("internal", 197, 160, None),
+            # Horizontal row separator y=184: midpoint is in the body row.
+            ("horizontal", 209, 180, None),
+            # Outer right line x=360: midpoint is OUTSIDE the selected grid.
+            ("outer-right", 357, 160, None),
+            ("inside", 209, 160, "1"),
+            ("touch-start", 200, 160, "1"),
+            ("touch-outside", 360, 160, ""),
+            ("unrelated", 375, 160, ""),
+        )
+        for name, x, y, expected in cases:
+            with self.subTest(name=name):
+                path = self.temp / f"{name}.pdf"
+                c = canvas.Canvas(str(path), pagesize=(420, 460), invariant=1)
+                draw_table(c, rows)
+                c.drawString(x, y, "1")
+                c.showPage()
+                c.save()
+                run = self.extract(path)
+                if expected is None:
+                    self.assertEqual((run.returncode, run.stdout), (2, ""))
+                    self.assertIn("crosses a ruled cell boundary", run.stderr)
+                else:
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    self.assertEqual(json.loads(run.stdout)["data"]["table_cells"][3]["text"],
+                                     expected)
+
     def test_coincident_text_objects_require_review_in_selected_table(self):
         rows = (("Metric", "FY2025 (USD)"), ("Revenue", "123"), ("Cost", "400"))
         for kind, extra, accepted in (
