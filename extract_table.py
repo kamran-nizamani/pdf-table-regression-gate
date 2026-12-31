@@ -59,11 +59,12 @@ def extract_ruled(path, page_number, table_number):
                        for r, row in enumerate(rows) for c, box in enumerate(row))):
             raise ReviewNeeded("Merged, missing, or irregular ruled cells")
         # Match pdfplumber's half-open midpoint inclusion rule for this
-        # selected grid. Duplicate text objects can appear as one visible
-        # glyph but be concatenated into a different extracted amount.
-        # Refuse exact coincident glyphs instead of guessing which one is
-        # meaningful. Do not reject unrelated duplicates outside the grid.
-        seen_glyphs = set()
+        # selected grid. Text objects with identical boxes can be
+        # overprinted (even when their text differs) but concatenated into
+        # an apparent amount or heading. Geometry, not text identity, is
+        # the key. Do not guess which glyph is meaningful or reject
+        # unrelated page text outside the selected grid.
+        seen_glyphs = {}
         for char in page.chars:
             gx0, gt, gx1, gb = (char[k] for k in ("x0", "top", "x1", "bottom"))
             # A midpoint alone cannot disambiguate a non-whitespace glyph
@@ -79,10 +80,12 @@ def extract_ruled(path, page_number, table_number):
                     raise ReviewNeeded("Glyph crosses a ruled cell boundary")
             if not (x0 <= (gx0 + gx1) / 2 < x1 and top <= (gt + gb) / 2 < bottom):
                 continue
-            key = (char["text"], gx0, gt, gx1, gb)
+            key = (gx0, gt, gx1, gb)
             if key in seen_glyphs:
-                raise ReviewNeeded("Coincident duplicate glyph in selected ruled table")
-            seen_glyphs.add(key)
+                if seen_glyphs[key] == char["text"]:
+                    raise ReviewNeeded("Coincident duplicate glyph in selected ruled table")
+                raise ReviewNeeded("Coincident distinct glyphs in selected ruled table")
+            seen_glyphs[key] = char["text"]
         values = table.extract()
         cells = []
         for r, (row, texts) in enumerate(zip(rows, values, strict=True)):
