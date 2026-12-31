@@ -1,6 +1,7 @@
 """Extract one explicitly selected digital PDF table into the gate's raw-cell schema."""
 
 import argparse
+from bisect import bisect_right
 import json
 from math import isfinite
 from pathlib import Path
@@ -9,6 +10,29 @@ import sys
 from table_gate import MAX_POSITIONS, ReviewNeeded, index_table
 
 MAX_PDF_BYTES = 20_000_000
+MAX_GLYPH_PAIR_CHECKS = 200_000
+
+
+def reject_strongly_overlapping_glyphs(cells):
+    """Conservatively reject pairs whose centers are inside each other's boxes."""
+    comparisons = 0
+    for boxes in cells.values():
+        boxes.sort(key=lambda box: box[0])
+        for i, a in enumerate(boxes):
+            ax, ay = (a[0] + a[2]) / 2, (a[1] + a[3]) / 2
+            # Only inspect pairs with horizontal overlap. Bound the added
+            # comparison work even for dense vertically stacked text.
+            for j in range(i + 1, len(boxes)):
+                b = boxes[j]
+                if b[0] >= a[2]:
+                    break
+                comparisons += 1
+                if comparisons > MAX_GLYPH_PAIR_CHECKS:
+                    raise ReviewNeeded("Too many overlapping glyph pairs to verify selected ruled table")
+                bx, by = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+                if (a[0] < bx < a[2] and a[1] < by < a[3]
+                        and b[0] < ax < b[2] and b[1] < ay < b[3]):
+                    raise ReviewNeeded("Strongly overlapping glyphs in selected ruled table")
 
 
 def extract_ruled(path, page_number, table_number):
@@ -31,6 +55,17 @@ def extract_ruled(path, page_number, table_number):
         if ix > len(tables):
             raise ReviewNeeded(f"Page has {len(tables)} tables, not {ix}")
         table = tables[ix - 1]
+        # pdfplumber finds vector rulings/text outside the displayed page, too.
+        # Its page.bbox and cropbox share top-left coordinates with table.bbox.
+        # Require the selected grid to fit both (their visible intersection),
+        # rather than compare values hidden by a page/crop boundary.
+        x0, top, x1, bottom = table.bbox
+        for bounds in (page.bbox, page.cropbox):
+            left, page_top, right, page_bottom = bounds
+            if not (all(isfinite(z) for z in (*table.bbox, *bounds))
+                    and left <= x0 < x1 <= right
+                    and page_top <= top < bottom <= page_bottom):
+                raise ReviewNeeded("Selected ruled table exceeds visible page bounds (MediaBox/CropBox)")
         rows = [row.cells for row in table.rows]
         if len(rows) < 2 or len(rows[0]) < 2 or len(rows[0]) * len(rows) > MAX_POSITIONS:
             raise ReviewNeeded("Unsupported ruled table dimensions")
@@ -46,6 +81,40 @@ def extract_ruled(path, page_number, table_number):
                 or any(box != (xs[c], ys[r], xs[c + 1], ys[r + 1])
                        for r, row in enumerate(rows) for c, box in enumerate(row))):
             raise ReviewNeeded("Merged, missing, or irregular ruled cells")
+        # Match pdfplumber's half-open midpoint inclusion rule for this
+        # selected grid. Text objects with identical boxes can be
+        # overprinted (even when their text differs) but concatenated into
+        # an apparent amount or heading. Geometry, not text identity, is
+        # the key. Do not guess which glyph is meaningful or reject
+        # unrelated page text outside the selected grid.
+        seen_glyphs = {}
+        cell_glyphs = {}
+        for char in page.chars:
+            gx0, gt, gx1, gb = (char[k] for k in ("x0", "top", "x1", "bottom"))
+            # A midpoint alone cannot disambiguate a non-whitespace glyph
+            # that overlaps two cells or straddles the outside grid edge.
+            # Include partly overlapping glyphs even when their midpoint
+            # would be discarded. Merely touching a boundary is allowed.
+            if (char["text"].strip()
+                    and max(x0, gx0) < min(x1, gx1)
+                    and max(top, gt) < min(bottom, gb)):
+                xi, yi = bisect_right(xs, gx0), bisect_right(ys, gt)
+                if ((xi < len(xs) and xs[xi] < gx1)
+                        or (yi < len(ys) and ys[yi] < gb)):
+                    raise ReviewNeeded("Glyph crosses a ruled cell boundary")
+            if not (x0 <= (gx0 + gx1) / 2 < x1 and top <= (gt + gb) / 2 < bottom):
+                continue
+            key = (gx0, gt, gx1, gb)
+            if key in seen_glyphs:
+                if seen_glyphs[key] == char["text"]:
+                    raise ReviewNeeded("Coincident duplicate glyph in selected ruled table")
+                raise ReviewNeeded("Coincident distinct glyphs in selected ruled table")
+            seen_glyphs[key] = char["text"]
+            if char["text"].strip() and gx0 < gx1 and gt < gb:
+                cell = (bisect_right(xs, (gx0 + gx1) / 2) - 1,
+                        bisect_right(ys, (gt + gb) / 2) - 1)
+                cell_glyphs.setdefault(cell, []).append(key)
+        reject_strongly_overlapping_glyphs(cell_glyphs)
         values = table.extract()
         cells = []
         for r, (row, texts) in enumerate(zip(rows, values, strict=True)):

@@ -111,6 +111,108 @@ class GateTests(unittest.TestCase):
         self.assertEqual(change["after"]["page"], 1)
         self.assertEqual(change["after"]["bbox"]["l"], 20)
 
+    def test_declared_span_metadata_must_match_offsets(self):
+        clean = fixture()
+        for field in ("row_span", "col_span"):
+            for invalid in (2, 0, -1, True, "1", None):
+                for index in (0, 3):
+                    bad = deepcopy(clean)
+                    bad["data"]["table_cells"][index][field] = invalid
+                    for before, after in ((clean, bad), (bad, clean), (bad, bad)):
+                        with self.subTest(field=field, invalid=invalid, cell=index):
+                            result = compare(before, after)
+                            self.assertEqual(result["status"], "review_needed")
+                            self.assertIn(field, result["reason"])
+                            self.assertEqual(result["changes"], [])
+
+    def test_malformed_header_roles_never_become_unmarked(self):
+        clean = fixture()
+        for flag in ("column_header", "row_header", "row_section"):
+            for invalid in (1, 0, "true", "false", None, [], {}):
+                for index in (0, 2, 3):
+                    bad = deepcopy(clean)
+                    bad["data"]["table_cells"][index][flag] = invalid
+                    for before, after in ((clean, bad), (bad, clean), (bad, bad)):
+                        with self.subTest(flag=flag, invalid=invalid, index=index):
+                            result = compare(before, after)
+                            self.assertEqual(result["status"], "review_needed")
+                            self.assertIn(flag, result["reason"])
+                            self.assertEqual(result["changes"], [])
+
+    def test_row_sections_require_review_not_flattening(self):
+        clean = fixture()
+        for index in (0, 2, 3):
+            bad = deepcopy(clean)
+            bad["data"]["table_cells"][index]["row_section"] = True
+            for before, after in ((clean, bad), (bad, clean), (bad, bad)):
+                with self.subTest(index=index):
+                    result = compare(before, after)
+                    self.assertEqual(result["status"], "review_needed")
+                    self.assertIn("section", result["reason"].lower())
+                    self.assertEqual(result["changes"], [])
+
+    def test_omitted_or_boolean_roles_remain_compatible(self):
+        clean = fixture()
+        compact = deepcopy(clean)
+        for item in compact["data"]["table_cells"]:
+            for flag in ("column_header", "row_header", "row_section"):
+                item.pop(flag, None)
+        self.assertEqual(compare(clean, compact)["status"], "unchanged")
+        for item in compact["data"]["table_cells"]:
+            item.update(column_header=False, row_header=False, row_section=False)
+        self.assertEqual(compare(clean, compact)["status"], "unchanged")
+
+    def test_cli_rejects_semantic_role_metadata(self):
+        clean = fixture()
+        for flag, value in (("column_header", "true"), ("row_header", 1), ("row_section", True)):
+            with self.subTest(flag=flag), tempfile.TemporaryDirectory() as directory:
+                bad = deepcopy(clean)
+                bad["data"]["table_cells"][3][flag] = value
+                before, after = Path(directory) / "before.json", Path(directory) / "after.json"
+                before.write_text(json.dumps(clean), encoding="utf-8")
+                after.write_text(json.dumps(bad), encoding="utf-8")
+                result = subprocess.run(
+                    [sys.executable, str(Path(__file__).with_name("table_gate.py")), str(before), str(after)],
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertEqual(json.loads(result.stdout)["status"], "review_needed")
+
+    def test_consistent_or_omitted_span_metadata_remains_accepted(self):
+        clean = fixture()
+        declared = deepcopy(clean)
+        for item in declared["data"]["table_cells"]:
+            item.update(row_span=1, col_span=1)
+        self.assertEqual(compare(clean, declared)["status"], "unchanged")
+        declared["data"]["table_cells"][3]["text"] = "1300"
+        self.assertEqual(compare(clean, declared)["status"], "changed")
+
+    def test_stored_native_span_records_still_compare(self):
+        evidence = Path(__file__).parent / "evidence" / "native"
+        def native(name):
+            return json.loads((evidence / (name + ".native-tables.json")).read_text(encoding="utf-8"))["tables"][0]
+        original = native("synthetic-table")
+        for name, status, count in (("same-table-reformatted", "unchanged", 0),
+                                    ("changed-table-swapped", "changed", 2)):
+            with self.subTest(name=name):
+                result = compare(original, native(name))
+                self.assertEqual((result["status"], len(result["changes"])), (status, count))
+
+    def test_cli_rejects_conflicting_span_metadata(self):
+        clean = fixture()
+        bad = deepcopy(clean)
+        bad["data"]["table_cells"][3]["col_span"] = 2
+        with tempfile.TemporaryDirectory() as directory:
+            before, after = Path(directory) / "before.json", Path(directory) / "after.json"
+            before.write_text(json.dumps(clean), encoding="utf-8")
+            after.write_text(json.dumps(bad), encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(Path(__file__).with_name("table_gate.py")), str(before), str(after)],
+                capture_output=True, text=True, timeout=10,
+            )
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("col_span", json.loads(result.stdout)["reason"])
+
     def test_explicit_blank_differs_from_missing(self):
         a = fixture((("Metric", "FY2025 (USD)"), ("Revenue", ""), ("Cost", "(400)")))
         b = fixture((("Metric", "FY2025 (USD)"), ("Revenue", None), ("Cost", "(400)")))
@@ -221,6 +323,56 @@ class GateTests(unittest.TestCase):
                                  capture_output=True, text=True, timeout=10)
             self.assertEqual(run.returncode, 0, run.stdout)
             self.assertEqual(json.loads(run.stdout)["status"], "unchanged")
+
+    def test_cli_rejects_unpaired_surrogates_in_json_strings_and_keys(self):
+        clean = fixture()
+        malformed_heading = deepcopy(clean)
+        malformed_heading["data"]["table_cells"][0]["text"] = "Metric\ud800"
+        malformed_row = deepcopy(clean)
+        malformed_row["data"]["table_cells"][2]["text"] = "Revenue\udfff"
+        malformed_bbox = deepcopy(clean)
+        malformed_bbox["data"]["table_cells"][3].update(
+            text="1300", bbox={"nested": ["\ud800"]})
+        malformed_key = deepcopy(clean)
+        malformed_key["data"]["table_cells"][3].update(
+            text="1300", bbox={"\udfff": 1})
+        ignored_metadata = deepcopy(clean)
+        ignored_metadata["metadata"] = {"notes": ["\ud800"]}
+        with tempfile.TemporaryDirectory() as directory:
+            a, b = Path(directory) / "a.json", Path(directory) / "b.json"
+            script = str(Path(__file__).with_name("table_gate.py"))
+            for name, malformed in (("heading", malformed_heading), ("row", malformed_row),
+                                    ("bbox value", malformed_bbox), ("bbox key", malformed_key),
+                                    ("ignored metadata", ignored_metadata)):
+                for direction, (before, after) in enumerate(((clean, malformed),
+                        (malformed, clean), (malformed, malformed))):
+                    with self.subTest(name=name, direction=direction):
+                        a.write_text(json.dumps(before), encoding="utf-8")
+                        b.write_text(json.dumps(after), encoding="utf-8")
+                        run = subprocess.run([sys.executable, script, str(a), str(b)],
+                                             capture_output=True, text=True, timeout=10)
+                        self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
+                        result = json.loads(run.stdout)
+                        self.assertEqual(result["status"], "review_needed")
+                        self.assertIn("Unpaired Unicode surrogate", result["reason"])
+                        self.assertEqual(result["changes"], [])
+                        self.assertEqual(run.stderr, "")
+
+    def test_cli_accepts_valid_supplementary_unicode_and_escaped_pairs(self):
+        before = fixture((("Metric", "FY2025"), ("Revenue 🧾", "1200")))
+        after = deepcopy(before)
+        after["data"]["table_cells"][3].update(text="1300", bbox={"note": "سنڌي 🧾"})
+        with tempfile.TemporaryDirectory() as directory:
+            a, b = Path(directory) / "a.json", Path(directory) / "b.json"
+            a.write_text(json.dumps(before, ensure_ascii=True), encoding="utf-8")
+            b.write_text(json.dumps(after, ensure_ascii=False), encoding="utf-8")
+            run = subprocess.run([sys.executable, str(Path(__file__).with_name("table_gate.py")),
+                                  str(a), str(b)], capture_output=True, text=True, timeout=10)
+            self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+            result = json.loads(run.stdout)
+        self.assertEqual(result["status"], "changed")
+        self.assertEqual(result["changes"][0]["row"], "revenue 🧾")
+        self.assertEqual(result["changes"][0]["after"]["bbox"]["note"], "سنڌي 🧾")
 
     def test_overlap_with_spanning_header_abstains(self):
         a = fixture((("Metric", "FY2025", "FY2024"), ("Revenue", "1200", "1100")))
