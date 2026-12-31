@@ -255,6 +255,49 @@ class RuledCliTests(unittest.TestCase):
                     self.assertEqual(json.loads(run.stdout)["data"]["table_cells"][3]["text"],
                                      expected)
 
+    def test_distinct_coincident_glyphs_are_not_a_valid_numeric_amount_or_heading(self):
+        # Helvetica tabular digits share exact bounding rectangles at a
+        # common origin. The visible overprint is not the adjacent digits
+        # emitted by pdfplumber; compare against an independently drawn
+        # normal amount/heading in the same grid.
+        for label, origin, rows, digits in (
+                ("amount", (209, 160),
+                 (("Metric", "FY2025 (USD)"), ("Revenue", ""), ("Cost", "400")), "12"),
+                ("heading", (209, 196),
+                 (("Metric", ""), ("Revenue", "12"), ("Cost", "400")), "39")):
+            with self.subTest(label=label):
+                plain = self.temp / f"{label}-plain.pdf"
+                overprint = self.temp / f"{label}-overprint.pdf"
+                for path, overlap in ((plain, False), (overprint, True)):
+                    c = canvas.Canvas(str(path), pagesize=(420, 460), invariant=1)
+                    draw_table(c, rows)
+                    if overlap:
+                        for digit in digits:
+                            c.drawString(*origin, digit)
+                    else:
+                        c.drawString(*origin, digits)
+                    c.showPage()
+                    c.save()
+                normal = self.extract(plain)
+                self.assertEqual(normal.returncode, 0, normal.stderr)
+                cells = json.loads(normal.stdout)["data"]["table_cells"]
+                self.assertEqual(cells[3 if label == "amount" else 1]["text"], digits)
+                result = self.extract(overprint)
+                self.assertEqual((result.returncode, result.stdout), (2, ""))
+                self.assertIn("Coincident distinct glyphs", result.stderr)
+
+        # Coincident text outside the selected grid is irrelevant.
+        path = self.temp / "distinct-outside.pdf"
+        c = canvas.Canvas(str(path), pagesize=(420, 460), invariant=1)
+        draw_table(c, (("Metric", "FY2025"), ("Revenue", "1122"), ("Cost", "400")))
+        for digit in "89":
+            c.drawString(50, 400, digit)
+        c.showPage()
+        c.save()
+        valid = self.extract(path)
+        self.assertEqual(valid.returncode, 0, valid.stderr)
+        self.assertEqual(json.loads(valid.stdout)["data"]["table_cells"][3]["text"], "1122")
+
     def test_coincident_text_objects_require_review_in_selected_table(self):
         rows = (("Metric", "FY2025 (USD)"), ("Revenue", "123"), ("Cost", "400"))
         for kind, extra, accepted in (
