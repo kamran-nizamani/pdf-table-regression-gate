@@ -10,6 +10,29 @@ import sys
 from table_gate import MAX_POSITIONS, ReviewNeeded, index_table
 
 MAX_PDF_BYTES = 20_000_000
+MAX_GLYPH_PAIR_CHECKS = 200_000
+
+
+def reject_strongly_overlapping_glyphs(cells):
+    """Conservatively reject pairs whose centers are inside each other's boxes."""
+    comparisons = 0
+    for boxes in cells.values():
+        boxes.sort(key=lambda box: box[0])
+        for i, a in enumerate(boxes):
+            ax, ay = (a[0] + a[2]) / 2, (a[1] + a[3]) / 2
+            # Only inspect pairs with horizontal overlap. Bound the added
+            # comparison work even for dense vertically stacked text.
+            for j in range(i + 1, len(boxes)):
+                b = boxes[j]
+                if b[0] >= a[2]:
+                    break
+                comparisons += 1
+                if comparisons > MAX_GLYPH_PAIR_CHECKS:
+                    raise ReviewNeeded("Too many overlapping glyph pairs to verify selected ruled table")
+                bx, by = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+                if (a[0] < bx < a[2] and a[1] < by < a[3]
+                        and b[0] < ax < b[2] and b[1] < ay < b[3]):
+                    raise ReviewNeeded("Strongly overlapping glyphs in selected ruled table")
 
 
 def extract_ruled(path, page_number, table_number):
@@ -65,6 +88,7 @@ def extract_ruled(path, page_number, table_number):
         # the key. Do not guess which glyph is meaningful or reject
         # unrelated page text outside the selected grid.
         seen_glyphs = {}
+        cell_glyphs = {}
         for char in page.chars:
             gx0, gt, gx1, gb = (char[k] for k in ("x0", "top", "x1", "bottom"))
             # A midpoint alone cannot disambiguate a non-whitespace glyph
@@ -86,6 +110,11 @@ def extract_ruled(path, page_number, table_number):
                     raise ReviewNeeded("Coincident duplicate glyph in selected ruled table")
                 raise ReviewNeeded("Coincident distinct glyphs in selected ruled table")
             seen_glyphs[key] = char["text"]
+            if char["text"].strip() and gx0 < gx1 and gt < gb:
+                cell = (bisect_right(xs, (gx0 + gx1) / 2) - 1,
+                        bisect_right(ys, (gt + gb) / 2) - 1)
+                cell_glyphs.setdefault(cell, []).append(key)
+        reject_strongly_overlapping_glyphs(cell_glyphs)
         values = table.extract()
         cells = []
         for r, (row, texts) in enumerate(zip(rows, values, strict=True)):
