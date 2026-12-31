@@ -5,6 +5,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from generate_ruled_examples import draw_table, generate
 from reportlab.pdfgen import canvas
@@ -297,6 +298,66 @@ class RuledCliTests(unittest.TestCase):
         valid = self.extract(path)
         self.assertEqual(valid.returncode, 0, valid.stderr)
         self.assertEqual(json.loads(valid.stdout)["data"]["table_cells"][3]["text"], "1122")
+
+    def test_distinct_near_overprinted_glyphs_require_review(self):
+        # Both glyph centers lie inside the other rectangle, despite their
+        # boxes differing. A numeric value/heading must not be synthesized
+        # from these near overprints.
+        cases = (
+            ("amount-offset", (209, 160), (0.5, 0), 12, 3),
+            ("amount-size", (209, 160), (0.5, 0), 10, 3),
+            ("heading-vertical", (209, 196), (1, 2), 12, 1),
+        )
+        for name, origin, delta, size, index in cases:
+            with self.subTest(name=name):
+                rows = (("Metric", "" if index == 1 else "FY2025"),
+                        ("Revenue", "" if index == 3 else "12"), ("Cost", "400"))
+                plain = self.temp / f"{name}-plain.pdf"
+                overprint = self.temp / f"{name}-overprint.pdf"
+                for path, overlay in ((plain, False), (overprint, True)):
+                    c = canvas.Canvas(str(path), pagesize=(420, 460), invariant=1)
+                    draw_table(c, rows)
+                    if overlay:
+                        c.drawString(*origin, "1")
+                        c.setFont("Helvetica", size)
+                        c.drawString(origin[0] + delta[0], origin[1] + delta[1], "2")
+                    else:
+                        c.drawString(*origin, "12")
+                    c.showPage()
+                    c.save()
+                control = self.extract(plain)
+                self.assertEqual(control.returncode, 0, control.stderr)
+                self.assertEqual(json.loads(control.stdout)["data"]["table_cells"][index]["text"], "12")
+                r = self.extract(overprint)
+                self.assertEqual((r.returncode, r.stdout), (2, ""))
+                self.assertIn("Strongly overlapping glyphs", r.stderr)
+
+    def test_ordinary_tight_spacing_and_outside_overprints_remain_supported(self):
+        path = self.temp / "tight-spacing.pdf"
+        c = canvas.Canvas(str(path), pagesize=(420, 460), invariant=1)
+        draw_table(c, (("Metric", "FY2025"), ("Revenue", ""), ("Cost", "400")))
+        # A small bbox overlap alone is not sufficient: neither center
+        # lies inside the other box. Keep the legitimate adjacent digits.
+        c.drawString(209, 160, "1")
+        c.drawString(213.7, 160, "2")
+        c.drawString(50, 400, "1")
+        c.drawString(50.5, 400, "2")
+        c.showPage()
+        c.save()
+        result = self.extract(path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["data"]["table_cells"][3]["text"], "12")
+
+    def test_overlapping_pair_budget_abstains_without_rejecting_disjoint_boxes(self):
+        from extract_table import reject_strongly_overlapping_glyphs
+        from table_gate import ReviewNeeded
+        # Vertically disjoint boxes can overlap in x. Bound work even
+        # when no pair meets the geometric rejection rule.
+        stacked = {(0, 0): [(0, 0, 1, 1), (0, 2, 1, 3), (0, 4, 1, 5)]}
+        with patch("extract_table.MAX_GLYPH_PAIR_CHECKS", 2):
+            with self.assertRaisesRegex(ReviewNeeded, "Too many overlapping glyph pairs"):
+                reject_strongly_overlapping_glyphs(stacked)
+            reject_strongly_overlapping_glyphs({(0, 0): [(0, 0, 1, 1), (1, 0, 2, 1), (2, 0, 3, 1)]})
 
     def test_coincident_text_objects_require_review_in_selected_table(self):
         rows = (("Metric", "FY2025 (USD)"), ("Revenue", "123"), ("Cost", "400"))
